@@ -470,7 +470,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
     }
 
     const now = performance.now();
-    let inboundVideoStats: InboundVideoStatsSnapshot | null = null;
+    let inboundVideoStats: InboundVideoStatsSnapshot | null;
     try {
       inboundVideoStats = await getInboundVideoStatsSnapshot();
     } catch (error) {

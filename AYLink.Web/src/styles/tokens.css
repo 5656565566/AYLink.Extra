@@ -1,0 +1,21 @@
+:root {
+  --fluent-control-fill-transparent: transparent;
+  --fluent-control-fill-accent-default: #8A2BE2;
+  --fluent-control-fill-accent-hover: #7C27CB;
+  --fluent-control-fill-accent-active: #7124B9;
+  --fluent-accent-default: #8A2BE2;
+  --fluent-font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  --fluent-radius-small: 4px;
+  --fluent-radius-medium: 8px;
+  --fluent-radius-large: 12px;
+  --fluent-font-size-body: 14px;
+  --fluent-switch-thumb-active: var(--fluent-text-on-accent);
+  --fluent-accent-subtle: color-mix(in srgb, var(--fluent-accent-default) 10%, transparent);
+  --fluent-accent-selection: color-mix(in srgb, var(--fluent-accent-default) 40%, transparent);
+  --fluent-overlay-default: rgba(0, 0, 0, 0.45);
+  --fluent-overlay-subtle: rgba(0, 0, 0, 0.4);
+  --fluent-overlay-strong: rgba(0, 0, 0, 0.48);
+  --fluent-overlay-editor: rgba(0, 0, 0, 0.36);
+  --fluent-overlay-inspector: rgba(15, 23, 42, 0.24);
+  --fluent-shadow-dialog: 0 16px 32px rgba(0, 0, 0, 0.35);
+}

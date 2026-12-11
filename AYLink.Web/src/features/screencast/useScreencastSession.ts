@@ -65,6 +65,24 @@ export interface ScreencastSessionRuntimeState {
   lastDisplayResizeRequest: { width: number; height: number } | null;
 }
 
+export function createScreencastSessionRuntimeState(): ScreencastSessionRuntimeState {
+  return {
+    peerConnection: null,
+    ws: null,
+    dataChannel: null,
+    metaControlChannel: null,
+    pointerMoveChannel: null,
+    pendingCandidates: [],
+    remoteTracks: new Map(),
+    remoteVideoStream: new MediaStream(),
+    remoteAudioStream: new MediaStream(),
+    currentScrcpySessionId: '',
+    activeConnectionId: 0,
+    isIceRestartInFlight: false,
+    lastDisplayResizeRequest: null
+  };
+}
+
 export interface ScreencastSessionStartTicketResponse {
   ticketResponse: Response;
 }
@@ -427,14 +445,17 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
     state.status.value = options.getCurrentStatusText('connectingDevice');
     runtime.pendingCandidates = [];
     const connectionId = ++runtime.activeConnectionId;
+    const isCurrentConnection = () => connectionId === runtime.activeConnectionId;
 
     try {
       let wsUrl = options.buildSignalWebSocketBaseUrl();
       let { ticketResponse } = await options.requestSignalTicket(restorableSessionId, { newPeerConnection: true });
+      if (!isCurrentConnection()) return;
 
       if (!ticketResponse.ok && ticketResponse.status === 400 && restorableSessionId) {
         options.setRestorableSessionId(targetTabKey, '');
         ({ ticketResponse } = await options.requestSignalTicket('', { newPeerConnection: true }));
+        if (!isCurrentConnection()) return;
       }
 
       if (!ticketResponse.ok) {
@@ -445,6 +466,7 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
         return;
       }
       const ticketPayload = await ticketResponse.json();
+      if (!isCurrentConnection()) return;
       runtime.currentScrcpySessionId = String(ticketPayload.sessionId ?? '');
       options.setRestorableSessionId(targetTabKey, runtime.currentScrcpySessionId);
       wsUrl = buildSignalWebSocketUrl(wsUrl, ticketPayload.ticket);
@@ -461,9 +483,17 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
         options.startScrcpySessionHeartbeat(options.getDeviceId(), runtime.currentScrcpySessionId);
 
         try {
+          const isCurrentSocket = () => isCurrentConnection() && runtime.ws === socket;
           const rtcConfiguration = await options.loadRtcConfiguration();
+          if (!isCurrentSocket()) return;
+          let installedPeerConnection: RTCPeerConnection | null = null;
           const offerSession = await options.createPeerOfferSession(rtcConfiguration, {
             beforeSetLocalDescription: ({ peerConnection, channels }) => {
+              if (!isCurrentSocket()) {
+                peerConnection.close();
+                throw new Error('Screencast connection was superseded');
+              }
+              installedPeerConnection = peerConnection;
               runtime.peerConnection = peerConnection;
               options.setupControlChannel(channels.controlChannel);
               options.setupMetaControlChannel(channels.metaControlChannel);
@@ -471,10 +501,18 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
               options.wirePeerConnectionEventHandlers(connectionId, peerConnection);
             }
           });
+          if (!isCurrentSocket()) {
+            // An installed peer is already closed by stop or owned by the background snapshot.
+            if (offerSession.peerConnection !== installedPeerConnection) {
+              offerSession.peerConnection.close();
+            }
+            return;
+          }
           runtime.peerConnection = offerSession.peerConnection;
 
-          runtime.ws?.send(JSON.stringify(offerSession.localDescription));
+          socket.send(JSON.stringify(offerSession.localDescription));
         } catch (error) {
+          if (!isCurrentConnection() || runtime.ws !== socket) return;
           console.error('Failed to create WebRTC offer:', error);
           state.status.value = options.getCurrentStatusText('createOfferFailed');
           state.isConnecting.value = false;
@@ -488,6 +526,7 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
 
       persist();
     } catch (error) {
+      if (!isCurrentConnection()) return;
       console.error('Failed to start WebRTC connection:', error);
       state.status.value = options.getCurrentStatusText('initRetry');
       state.isConnecting.value = false;

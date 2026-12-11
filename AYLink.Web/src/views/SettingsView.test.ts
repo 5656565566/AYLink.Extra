@@ -2,8 +2,12 @@ import { ref } from 'vue';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsView from './SettingsView.vue';
+import DeviceGroupSettings from '../features/settings/components/DeviceGroupSettings.vue';
+import LocalWebRtcSettings from '../features/settings/components/LocalWebRtcSettings.vue';
+import InputMappingSettings from '../features/settings/components/InputMappingSettings.vue';
 import { apiFetch } from '../utils/api';
 import { loadLocalWebRtcFileTransferPreferred, loadLocalWebRtcOverrideEnabled, setLocalWebRtcFileTransferPreferred } from '../services/webrtcSettings';
+import { storageKeys } from '../core/storage/keys';
 
 enableAutoUnmount(afterEach);
 
@@ -57,7 +61,7 @@ describe('group management permissions', () => {
     granted.forEach((permission) => permissions.add(permission));
     const wrapper = mount(SettingsView);
     await flushPromises();
-    const vm = wrapper.vm as unknown as {
+    const vm = wrapper.getComponent(DeviceGroupSettings).vm as unknown as {
       groupManagementError: string;
       groupManagementDevices: unknown[];
       groupManagementUsers: unknown[];
@@ -103,9 +107,45 @@ describe('local WebRTC file transfer preference', () => {
     setLocalWebRtcFileTransferPreferred(false, '2');
     const wrapper = mount(SettingsView);
     await flushPromises();
-    const vm = wrapper.vm as unknown as { resetLocalWebRtcSettings: () => void };
-    vm.resetLocalWebRtcSettings();
+    const section = wrapper.getComponent(LocalWebRtcSettings);
+    await section.findAll('input[type="checkbox"]')[1]!.setValue(true);
+    const reset = section.findAll('button').find((button) => button.text() === '恢复默认设置');
+    expect(reset).toBeDefined();
+    await reset!.trigger('click');
     expect(loadLocalWebRtcFileTransferPreferred('1')).toBe(true);
     expect(loadLocalWebRtcFileTransferPreferred('2')).toBe(false);
+  });
+});
+
+describe('settings component ownership', () => {
+  it('keeps the section order and remote settings permission checks', async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(wrapper.findAll('.section-title').map((title) => title.text())).toEqual([
+      '通用', '操作', '外观', '按键映射', '关于', '本地 WebRTC 网络偏好', '账户'
+    ]);
+    expect(vi.mocked(apiFetch).mock.calls.map(([url]) => url)).not.toContain('/api/settings/webrtc-network');
+  });
+
+  it('loads remote settings for a viewer without saving the response', async () => {
+    permissions.add('settings.view');
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(wrapper.text()).toContain('WebRTC 网络');
+    const calls = vi.mocked(apiFetch).mock.calls.filter(([url]) => url === '/api/settings/webrtc-network');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![1]?.method).toBeUndefined();
+  });
+
+  it('captures input mapping keys and removes the listener when its component unmounts', async () => {
+    const wrapper = mount(InputMappingSettings);
+    await wrapper.findAll('.key-capture-btn')[0]!.trigger('click');
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', key: 'q', cancelable: true }));
+    expect(localStorage.getItem(storageKeys.inputMapping.mouseCaptureKey)).toBe('KeyQ');
+
+    await wrapper.findAll('.key-capture-btn')[0]!.trigger('click');
+    wrapper.unmount();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', cancelable: true }));
+    expect(localStorage.getItem(storageKeys.inputMapping.mouseCaptureKey)).toBe('KeyQ');
   });
 });

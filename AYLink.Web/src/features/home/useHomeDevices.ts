@@ -15,17 +15,7 @@ import { createLatestRequestController } from '../../lib/async/latestRequest';
 import {
   getStoredDeviceTransport,
   isADBDeviceOnline,
-  isStoredDevice,
-  type ADBStatusResponse,
-  type DiscoveredADBDevice,
 } from './deviceConnection';
-
-interface AddDevicePayload {
-  Serial: string;
-  Name?: string;
-  PairingPort?: number;
-  PairingCode?: string;
-}
 
 interface DevicePreviewState {
   objectUrl: string;
@@ -37,7 +27,7 @@ interface DevicePreviewState {
 
 type HomeDeviceViewMode = 'list' | 'preview';
 type EncoderApplyTarget = 'video' | 'audio';
-type AddDeviceMode = 'wifi' | 'usb';
+
 
 const DEVICE_VIEW_MODE_KEY = storageKeys.app.homeDeviceViewMode;
 const PREVIEW_WIDTH = 240;
@@ -59,20 +49,8 @@ export function useHomeDevices() {
   const loading = ref(true);
   const showAddDialog = ref(false);
   const showMoreActionsMenu = ref(false);
-  const adding = ref(false);
-  const addError = ref('');
-  const addDeviceMode = ref<AddDeviceMode>('wifi');
-  const discoveredUsbDevices = ref<DiscoveredADBDevice[]>([]);
-  const selectedUsbSerial = ref('');
-  const loadingUsbDevices = ref(false);
-  const usbDiscoveryError = ref('');
   const renaming = ref(false);
   const renameError = ref('');
-  const newDeviceName = ref('');
-  const newDeviceIp = ref('');
-  const newDevicePort = ref<string>('');
-  const newDevicePairingPort = ref<string>('');
-  const newDevicePairingCode = ref('');
   const showRenameDialog = ref(false);
   const renameDeviceId = ref<number | null>(null);
   const renameDeviceName = ref('');
@@ -90,7 +68,6 @@ export function useHomeDevices() {
   const devicesRequest = createLatestRequestController();
   const groupOptionsRequest = createLatestRequestController();
   const encodersRequest = createLatestRequestController();
-  const usbDevicesRequest = createLatestRequestController();
 
   const availableGroups = ref<DeviceGroupSummary[]>([]);
   const previewActiveRequests = new Map<number, AbortController>();
@@ -103,22 +80,6 @@ export function useHomeDevices() {
     }
 
     return deviceEncoders.value.filter((encoder) => encoder.toLowerCase().includes(keyword));
-  });
-
-  const canAddSelectedUsbDevice = computed(() => {
-    const selected = discoveredUsbDevices.value.find((device) => device.serial === selectedUsbSerial.value);
-    return selected !== undefined && isADBDeviceOnline(selected) && !isUsbDeviceAdded(selected.serial);
-  });
-
-  const addDeviceActionText = computed(() => {
-    if (addDeviceMode.value === 'usb') {
-      return adding.value
-        ? t('HomeView.Adding', '添加中...')
-        : t('HomeView.Add', '添加');
-    }
-    return adding.value
-      ? t('HomeView.Connecting', '连接中...')
-      : t('HomeView.Connect', '连接');
   });
 
   const groupDropdownOptions = computed(() => [
@@ -434,7 +395,7 @@ export function useHomeDevices() {
 
   const fetchDevices = async () => {
     const { requestId, signal } = devicesRequest.begin();
-    loading.value = true;
+    loading.value = devices.value.length === 0;
 
     try {
       const response = await apiFetch('/api/devices', {
@@ -446,7 +407,9 @@ export function useHomeDevices() {
       }
 
       if (response.ok) {
-        devices.value = await response.json();
+        const payload = await response.json();
+        if (signal.aborted || !devicesRequest.isLatest(requestId)) return;
+        devices.value = payload;
         const validDeviceIds = new Set(devices.value.map((device) => Number(device.Id)));
         selectedDeviceIds.value = selectedDeviceIds.value.filter((id) => validDeviceIds.has(id));
         cleanupPreviewStates([...validDeviceIds]);
@@ -552,165 +515,8 @@ export function useHomeDevices() {
     }
   };
 
-  const isUsbDeviceAdded = (serial: string) => {
-    return devices.value.some((device) => isStoredDevice(device, serial));
-  };
-
-  const isUsbDeviceSelectable = (device: DiscoveredADBDevice) => {
-    return isADBDeviceOnline(device) && !isUsbDeviceAdded(device.serial);
-  };
-
-  const getUsbDeviceStatusText = (device: DiscoveredADBDevice) => {
-    if (isUsbDeviceAdded(device.serial)) {
-      return t('HomeView.USBDeviceAdded', '已添加');
-    }
-    if (isADBDeviceOnline(device)) {
-      return t('HomeView.USBDeviceAvailable', '可添加');
-    }
-    if (device.state.trim().toLowerCase() === 'unauthorized') {
-      return t('HomeView.USBDeviceUnauthorized', '等待授权');
-    }
-    return t('HomeView.USBDeviceUnavailable', '不可用');
-  };
-
-  const fetchUsbDevices = async () => {
-    const { requestId, signal } = usbDevicesRequest.begin();
-    loadingUsbDevices.value = true;
-    usbDiscoveryError.value = '';
-
-    try {
-      const response = await apiFetch('/api/adb/status', {
-        signal,
-        timeoutMs: 5000,
-      });
-      if (!usbDevicesRequest.isLatest(requestId)) {
-        return;
-      }
-      if (!response.ok) {
-        usbDiscoveryError.value = await readApiErrorMessage(
-          response,
-          t('HomeView.USBDiscoveryFailed', '无法读取本机 ADB 设备')
-        );
-        discoveredUsbDevices.value = [];
-        selectedUsbSerial.value = '';
-        return;
-      }
-
-      const data = await response.json().catch(() => null) as ADBStatusResponse | null;
-      discoveredUsbDevices.value = Array.isArray(data?.devices)
-        ? data.devices.filter((device) => device.transport === 'usb' && Boolean(device.serial?.trim()))
-        : [];
-
-      const selectedStillAvailable = discoveredUsbDevices.value.some((device) => (
-        device.serial === selectedUsbSerial.value && isUsbDeviceSelectable(device)
-      ));
-      if (!selectedStillAvailable) {
-        selectedUsbSerial.value = discoveredUsbDevices.value.find(isUsbDeviceSelectable)?.serial || '';
-      }
-    } catch (error) {
-      if (!isAbortError(error) && usbDevicesRequest.isLatest(requestId)) {
-        discoveredUsbDevices.value = [];
-        selectedUsbSerial.value = '';
-        usbDiscoveryError.value = t('HomeView.USBDiscoveryFailed', '无法读取本机 ADB 设备');
-      }
-    } finally {
-      if (usbDevicesRequest.isLatest(requestId)) {
-        loadingUsbDevices.value = false;
-      }
-      usbDevicesRequest.finalize(requestId);
-    }
-  };
-
   const openAddDeviceDialog = () => {
-    addDeviceMode.value = 'wifi';
-    addError.value = '';
-    usbDiscoveryError.value = '';
     showAddDialog.value = true;
-  };
-
-  const selectAddDeviceMode = (mode: AddDeviceMode) => {
-    addDeviceMode.value = mode;
-    addError.value = '';
-    if (mode === 'usb') {
-      void fetchUsbDevices();
-    }
-  };
-
-  const selectUsbDevice = (device: DiscoveredADBDevice) => {
-    if (isUsbDeviceSelectable(device)) {
-      selectedUsbSerial.value = device.serial;
-    }
-  };
-
-  const resetAddDeviceForm = () => {
-    showAddDialog.value = false;
-    addDeviceMode.value = 'wifi';
-    newDeviceName.value = '';
-    newDeviceIp.value = '';
-    newDevicePort.value = '';
-    newDevicePairingPort.value = '';
-    newDevicePairingCode.value = '';
-    discoveredUsbDevices.value = [];
-    selectedUsbSerial.value = '';
-    loadingUsbDevices.value = false;
-    usbDiscoveryError.value = '';
-    addError.value = '';
-  };
-
-  const closeAddDeviceDialog = () => {
-    usbDevicesRequest.cancel();
-    resetAddDeviceForm();
-  };
-
-  const addDevice = async () => {
-    if (addDeviceMode.value === 'wifi' && !newDeviceIp.value.trim()) {
-      addError.value = t('Devices.IPRequired', '请输入 IP 地址');
-      return;
-    }
-    if (addDeviceMode.value === 'usb' && !canAddSelectedUsbDevice.value) {
-      addError.value = t('HomeView.SelectUSBDevice', '请选择一台可添加的 USB 设备');
-      return;
-    }
-
-    adding.value = true;
-    addError.value = '';
-
-    const port = newDevicePort.value.trim() || '5555';
-    const serial = addDeviceMode.value === 'usb'
-      ? selectedUsbSerial.value
-      : `${newDeviceIp.value.trim()}:${port}`;
-    const payload: AddDevicePayload = { Serial: serial };
-
-    if (newDeviceName.value.trim()) {
-      payload.Name = newDeviceName.value.trim();
-    }
-
-    const pairingPort = Number.parseInt(newDevicePairingPort.value.trim(), 10);
-    if (addDeviceMode.value === 'wifi' && !Number.isNaN(pairingPort) && newDevicePairingCode.value.trim()) {
-      payload.PairingPort = pairingPort;
-      payload.PairingCode = newDevicePairingCode.value.trim();
-    }
-
-    try {
-      const response = await apiFetch('/api/devices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (!response.ok) {
-        addError.value = await readApiErrorMessage(response, t('Devices.AddFailed', '添加失败'));
-        return;
-      }
-
-      await response.json().catch(() => null);
-      closeAddDeviceDialog();
-      await fetchDevices();
-    } catch (error) {
-      addError.value = t('Common.NetworkRequestFailed', '网络请求失败');
-    } finally {
-      adding.value = false;
-    }
   };
 
   const deleteDevice = async (id: number) => {
@@ -1061,7 +867,6 @@ export function useHomeDevices() {
     devicesRequest.dispose();
     groupOptionsRequest.dispose();
     encodersRequest.dispose();
-    usbDevicesRequest.dispose();
     document.removeEventListener('click', closeMenu);
   });
 
@@ -1080,22 +885,8 @@ export function useHomeDevices() {
     loading,
     showAddDialog,
     showMoreActionsMenu,
-    adding,
-    addError,
-    addDeviceMode,
-    discoveredUsbDevices,
-    selectedUsbSerial,
-    loadingUsbDevices,
-    usbDiscoveryError,
-    canAddSelectedUsbDevice,
-    addDeviceActionText,
     renaming,
     renameError,
-    newDeviceName,
-    newDeviceIp,
-    newDevicePort,
-    newDevicePairingPort,
-    newDevicePairingCode,
     showRenameDialog,
     renameDeviceId,
     renameDeviceName,
@@ -1134,16 +925,8 @@ export function useHomeDevices() {
     handleRefreshDevices,
     deleteSelectedDevices,
     openAddDeviceDialog,
-    closeAddDeviceDialog,
-    selectAddDeviceMode,
-    fetchUsbDevices,
-    selectUsbDevice,
-    isUsbDeviceSelectable,
-    isUsbDeviceAdded,
-    getUsbDeviceStatusText,
     isADBDeviceOnline,
     getStoredDeviceTransport,
-    addDevice,
     deleteDevice,
     openRenameDialog,
     closeRenameDialog,

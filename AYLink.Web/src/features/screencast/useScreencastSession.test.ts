@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 import { createCastConnectionSchedulerState } from './connectionScheduler';
-import { useScreencastSession, type UseScreencastSessionOptions } from './useScreencastSession';
+import { createScreencastSessionRuntimeState, useScreencastSession, type UseScreencastSessionOptions } from './useScreencastSession';
 import type { PersistedCastConnection } from '../../types/screencast';
 
 function createResponse(payload: unknown, ok = true, status = 200): Response {
@@ -10,6 +10,13 @@ function createResponse(payload: unknown, ok = true, status = 200): Response {
     status,
     json: vi.fn(async () => payload)
   } as unknown as Response;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 function createPeerConnection(state: RTCPeerConnectionState = 'connected') {
@@ -49,21 +56,7 @@ function createPersistedConnection(overrides: Partial<PersistedCastConnection> =
 }
 
 function createHarness(overrides: Partial<UseScreencastSessionOptions> = {}) {
-  const runtime = {
-    peerConnection: null as RTCPeerConnection | null,
-    ws: null as WebSocket | null,
-    dataChannel: null as RTCDataChannel | null,
-    metaControlChannel: null as RTCDataChannel | null,
-    pointerMoveChannel: null as RTCDataChannel | null,
-    pendingCandidates: [] as RTCIceCandidateInit[],
-    remoteTracks: new Map<'audio' | 'video', MediaStreamTrack>(),
-    remoteVideoStream: new MediaStream(),
-    remoteAudioStream: new MediaStream(),
-    currentScrcpySessionId: '',
-    activeConnectionId: 0,
-    isIceRestartInFlight: false,
-    lastDisplayResizeRequest: null as { width: number; height: number } | null
-  };
+  const runtime = createScreencastSessionRuntimeState();
   const schedulerState = createCastConnectionSchedulerState();
   const videoElement = { srcObject: null, pause: vi.fn() } as unknown as HTMLVideoElement;
   const audioElement = { srcObject: null, pause: vi.fn() } as unknown as HTMLAudioElement;
@@ -194,6 +187,222 @@ function createHarness(overrides: Partial<UseScreencastSessionOptions> = {}) {
 }
 
 describe('useScreencastSession', () => {
+  it('preserves resource identity and the shared track map across background detach and restore', () => {
+    const harness = createHarness();
+    try {
+      const snapshot = createPersistedConnection({ ws: harness.socket });
+      const track = { kind: 'video' } as MediaStreamTrack;
+      snapshot.remoteTracks.set('video', track);
+      snapshot.pendingCandidates.push({ candidate: 'candidate:1' });
+      harness.persistedConnections.set('tab-1', snapshot);
+      const sharedTracks = harness.runtime.remoteTracks;
+
+      expect(harness.session.lifecycle.restore()).toBe(true);
+      expect(harness.runtime.remoteTracks).toBe(sharedTracks);
+      expect(sharedTracks.get('video')).toBe(track);
+      const activeGeneration = harness.runtime.activeConnectionId;
+      harness.session.lifecycle.stop(true);
+
+      const background = harness.persistedConnections.get('tab-1')!;
+      expect(harness.runtime.activeConnectionId).toBeGreaterThan(activeGeneration);
+      expect(harness.runtime.peerConnection).toBeNull();
+      expect(sharedTracks.size).toBe(0);
+      expect(background.remoteTracks.get('video')).toBe(track);
+      expect(background.pendingCandidates).toEqual([{ candidate: 'candidate:1' }]);
+      expect(snapshot.peerConnection.close).not.toHaveBeenCalled();
+      expect(harness.socket.close).not.toHaveBeenCalled();
+
+      expect(harness.session.lifecycle.restore()).toBe(true);
+      expect(harness.runtime.remoteTracks).toBe(sharedTracks);
+      expect(sharedTracks.get('video')).toBe(track);
+      expect(harness.runtime.peerConnection).toBe(snapshot.peerConnection);
+      expect(harness.runtime.ws).toBe(snapshot.ws);
+      expect(harness.runtime.dataChannel).toBe(snapshot.dataChannel);
+      expect(harness.runtime.metaControlChannel).toBe(snapshot.metaControlChannel);
+      expect(harness.runtime.pointerMoveChannel).toBe(snapshot.pointerMoveChannel);
+      expect(harness.runtime.remoteVideoStream).toBe(snapshot.remoteVideoStream);
+      expect(harness.runtime.remoteAudioStream).toBe(snapshot.remoteAudioStream);
+      expect(harness.videoElement.srcObject).toBe(snapshot.remoteVideoStream);
+      expect(harness.backgroundAudioElement.srcObject).toBe(snapshot.remoteAudioStream);
+
+      harness.session.lifecycle.stop();
+      expect(snapshot.peerConnection.close).toHaveBeenCalledOnce();
+      expect(harness.socket.close).toHaveBeenCalledOnce();
+      expect(snapshot.dataChannel?.close).toHaveBeenCalledOnce();
+      expect(snapshot.metaControlChannel?.close).toHaveBeenCalledOnce();
+      expect(snapshot.pointerMoveChannel?.close).toHaveBeenCalledOnce();
+      expect(harness.persistedConnections.has('tab-1')).toBe(false);
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('ignores an old bootstrap failure while a replacement connection is active', async () => {
+    const ticket = deferred<{ ticketResponse: Response }>();
+    const harness = createHarness({
+      requestSignalTicket: vi.fn()
+        .mockReturnValueOnce(ticket.promise)
+        .mockResolvedValueOnce({ ticketResponse: createResponse({ sessionId: 'new-session', ticket: 'new-ticket' }) })
+    });
+    try {
+      const older = harness.session.lifecycle.start();
+      await harness.session.lifecycle.start(true);
+      const connectionId = harness.runtime.activeConnectionId;
+      ticket.reject(new Error('old ticket failed'));
+      await older;
+      expect(harness.runtime.activeConnectionId).toBe(connectionId);
+      expect(harness.runtime.currentScrcpySessionId).toBe('new-session');
+      expect(harness.socket.close).not.toHaveBeenCalled();
+      expect(harness.options.scheduleReconnect).not.toHaveBeenCalled();
+      expect(harness.options.state.isConnecting.value).toBe(true);
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('does not install an offer that finishes after stop has closed its installed peer', async () => {
+    const ready = deferred<void>();
+    const installed = deferred<void>();
+    const peerConnection = createPeerConnection('new');
+    const harness = createHarness({
+      createPeerOfferSession: async (_configuration, options) => {
+        const channels = { controlChannel: createChannel('control'), metaControlChannel: createChannel('meta'), pointerMoveChannel: createChannel('move') };
+        options?.beforeSetLocalDescription?.({ peerConnection, channels });
+        installed.resolve();
+        await ready.promise;
+        return { peerConnection, channels, localDescription: null };
+      }
+    });
+    try {
+      await harness.session.lifecycle.start();
+      const opening = harness.socket.onopen?.({} as Event);
+      await installed.promise;
+      harness.session.lifecycle.stop();
+      ready.resolve();
+      await opening;
+      expect(harness.runtime.peerConnection).toBeNull();
+      expect(peerConnection.close).toHaveBeenCalledOnce();
+      expect(harness.socket.send).not.toHaveBeenCalled();
+      expect(harness.options.scheduleReconnect).not.toHaveBeenCalled();
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('does not close a peer transferred to background while its offer is pending', async () => {
+    const ready = deferred<void>();
+    const installed = deferred<void>();
+    const peerConnection = createPeerConnection('new');
+    const harness = createHarness({
+      createPeerOfferSession: async (_configuration, options) => {
+        const channels = { controlChannel: createChannel('control'), metaControlChannel: createChannel('meta'), pointerMoveChannel: createChannel('move') };
+        options?.beforeSetLocalDescription?.({ peerConnection, channels });
+        installed.resolve();
+        await ready.promise;
+        return { peerConnection, channels, localDescription: null };
+      }
+    });
+    try {
+      await harness.session.lifecycle.start();
+      const opening = harness.socket.onopen?.({} as Event);
+      await installed.promise;
+      harness.session.lifecycle.stop(true);
+      ready.resolve();
+      await opening;
+      expect(harness.runtime.peerConnection).toBeNull();
+      expect(harness.persistedConnections.get('tab-1')?.peerConnection).toBe(peerConnection);
+      expect(peerConnection.close).not.toHaveBeenCalled();
+      expect(harness.socket.send).not.toHaveBeenCalled();
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('does not resume a stopped start when its signal ticket arrives', async () => {
+    const ticket = deferred<{ ticketResponse: Response }>();
+    const harness = createHarness({ requestSignalTicket: () => ticket.promise });
+    try {
+      const pending = harness.session.lifecycle.start();
+      harness.session.lifecycle.stop();
+      ticket.resolve({ ticketResponse: createResponse({ sessionId: 'late-session', ticket: 'late-ticket' }) });
+      await pending;
+      expect(harness.runtime.ws).toBeNull();
+      expect(harness.runtime.currentScrcpySessionId).toBe('');
+      expect(harness.options.setRestorableSessionId).not.toHaveBeenCalled();
+      expect(harness.options.state.isConnecting.value).toBe(false);
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('ignores a stale ticket body after another connection starts', async () => {
+    const body = deferred<unknown>();
+    const harness = createHarness({
+      requestSignalTicket: vi.fn()
+        .mockResolvedValueOnce({ ticketResponse: { ok: true, json: () => body.promise } as Response })
+        .mockResolvedValueOnce({ ticketResponse: createResponse({ sessionId: 'new-session', ticket: 'new-ticket' }) })
+    });
+    try {
+      const older = harness.session.lifecycle.start();
+      await Promise.resolve();
+      await harness.session.lifecycle.start(true);
+      const currentSocket = harness.runtime.ws;
+      body.resolve({ sessionId: 'old-session', ticket: 'old-ticket' });
+      await older;
+      expect(harness.runtime.currentScrcpySessionId).toBe('new-session');
+      expect(harness.runtime.ws).toBe(currentSocket);
+      expect(harness.options.setRestorableSessionId).not.toHaveBeenCalledWith('tab-1', 'old-session');
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it.each(['resolve', 'reject'] as const)('ignores %s of RTC configuration after stop', async (outcome) => {
+    const configuration = deferred<RTCConfiguration>();
+    const harness = createHarness({ loadRtcConfiguration: () => configuration.promise });
+    try {
+      await harness.session.lifecycle.start();
+      const opening = harness.socket.onopen?.({} as Event);
+      harness.session.lifecycle.stop();
+      if (outcome === 'resolve') configuration.resolve({});
+      else configuration.reject(new Error('old request failed'));
+      await opening;
+      expect(harness.options.createPeerOfferSession).not.toHaveBeenCalled();
+      expect(harness.options.scheduleReconnect).not.toHaveBeenCalled();
+      expect(harness.runtime.peerConnection).toBeNull();
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
+  it('does not install an offer prepared after the connection was stopped', async () => {
+    const ready = deferred<void>();
+    const peerConnection = createPeerConnection('new');
+    const harness = createHarness({
+      createPeerOfferSession: async (_configuration, options) => {
+        await ready.promise;
+        const channels = { controlChannel: createChannel('control'), metaControlChannel: createChannel('meta'), pointerMoveChannel: createChannel('move') };
+        options?.beforeSetLocalDescription?.({ peerConnection, channels });
+        return { peerConnection, channels, localDescription: null };
+      }
+    });
+    try {
+      await harness.session.lifecycle.start();
+      const opening = harness.socket.onopen?.({} as Event);
+      await Promise.resolve();
+      harness.session.lifecycle.stop();
+      ready.resolve();
+      await opening;
+      expect(harness.runtime.peerConnection).toBeNull();
+      expect(peerConnection.close).toHaveBeenCalledOnce();
+      expect(harness.options.setupControlChannel).not.toHaveBeenCalled();
+      expect(harness.socket.send).not.toHaveBeenCalled();
+      expect(harness.options.scheduleReconnect).not.toHaveBeenCalled();
+    } finally {
+      harness.restoreWebSocket();
+    }
+  });
+
   it('starts a connection and creates the offer when the websocket opens', async () => {
     const harness = createHarness();
 

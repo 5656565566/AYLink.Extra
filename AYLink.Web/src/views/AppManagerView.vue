@@ -115,66 +115,651 @@
     </Teleport>
 
     <Teleport to="body">
-      <div v-if="appInfoDialog.show" class="dialog-backdrop" @click="closeAppInfo">
-        <div class="app-info-dialog" @click.stop>
-          <div class="app-info-dialog__header">
-            <div>
-              <div class="app-info-dialog__title">{{ appInfoDialog.info?.packageName || t('AppPage.ActionInfo', '应用信息') }}</div>
-              <div class="app-info-dialog__subtitle">{{ appInfoDialog.appName }}</div>
-            </div>
-            <button class="icon-button" type="button" @click="closeAppInfo" aria-label="Close">
-              <svg viewBox="0 0 16 16" fill="none">
-                <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              </svg>
-            </button>
-          </div>
-          <div v-if="appInfoDialog.loading" class="app-info-dialog__loading">
-            <div class="spinner"></div>
-            <span>{{ t('AppPage.LoadingAppInfo', '正在加载应用信息...') }}</span>
-          </div>
-          <div v-else-if="appInfoDialog.info" class="app-info-grid">
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.PackageNameHeader', '包名') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.packageName || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.VersionName', '版本名称') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.versionName || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.VersionCode', '版本号') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.versionCode || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.FirstInstallTime', '首次安装时间') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.firstInstallTime || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.LastUpdateTime', '最后更新时间') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.lastUpdateTime || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.InstallerPackage', '安装来源包名') }}</span>
-              <span class="app-info-value">{{ appInfoDialog.info.installerPackageName || '-' }}</span>
-            </div>
-            <div class="app-info-row">
-              <span class="app-info-label">{{ t('AppPage.PrimaryApkPath', '主 APK 路径') }}</span>
-              <span class="app-info-value app-info-value--mono">{{ appInfoDialog.info.primaryApkPath || '-' }}</span>
-            </div>
-            <div class="app-info-row app-info-row--stacked">
-              <span class="app-info-label">{{ t('AppPage.ApkPaths', 'APK 路径') }}</span>
-              <div class="app-info-path-list">
-                <div v-for="apkPath in appInfoDialog.info.apkPaths" :key="apkPath" class="app-info-value app-info-value--mono">{{ apkPath }}</div>
-                <div v-if="appInfoDialog.info.apkPaths.length === 0" class="app-info-value">-</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AppDetailsDialog v-if="appInfoDialog.show" :state="appInfoDialog" @close="closeAppInfo" />
     </Teleport>
   </div>
 </template>
 
-<script lang="ts" src="./AppManagerView.ts"></script>
+<script setup lang="ts">
+import AppDetailsDialog from '../features/apps/components/AppDetailsDialog.vue';
+import { useAppDetailsDialog } from '../features/apps/useAppDetailsDialog';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { apiFetch, readApiErrorMessage } from '../utils/api';
+import WorkspaceTabs from '../components/WorkspaceTabs.vue';
+import { useI18n } from '../composables/useI18n';
+import { useAsyncAction } from '../features/async/useAsyncAction';
+import { useAppManagerTabs } from '../features/apps/useAppManagerTabs';
+import { useDialog } from '../services/dialog';
+import { requestWorkspaceOpen } from '../services/workspaceNavigation';
+import { useNotification } from '../services/notification';
+import { useTaskService } from '../services/tasks';
+import type { AppInfo } from '../types/apps';
+import { isAbortError } from '../lib/async/abort';
+import { createLatestRequestController } from '../lib/async/latestRequest';
+import { triggerBlobDownload, writeClipboardText } from '../lib/browser/operations';
+import { formatBytes, readResponseBlobWithProgress } from '../lib/http/transfer';
+import { requestDevice, uploadDeviceFile } from '../features/deviceTransport/requests';
+import { normalizeDeviceId, normalizePackageName } from '../lib/input/normalize';
 
-<style scoped src="./AppManagerView.css"></style>
+defineOptions({ name: 'AppManagerView' });
+
+const apps = ref<AppInfo[]>([]);
+const searchQuery = ref('');
+const loading = ref(false);
+const appsRequest = createLatestRequestController();
+
+const { t } = useI18n();
+const dialogService = useDialog();
+const notifications = useNotification();
+const taskService = useTaskService();
+const { isRunning: actionInProgress, run: runAction } = useAsyncAction();
+
+const apkInput = ref<HTMLInputElement | null>(null);
+const selectedApp = ref<AppInfo | null>(null);
+const contextMenu = ref({
+  show: false,
+  x: 0,
+  y: 0,
+  app: null as AppInfo | null
+});
+const { state: appInfoDialog, open: loadAppInfo, close: closeAppInfo } = useAppDetailsDialog();
+
+const filteredApps = computed(() => {
+  if (!searchQuery.value) return apps.value;
+
+  const q = searchQuery.value.toLowerCase();
+  return apps.value.filter((app) =>
+    (app.Name && app.Name.toLowerCase().includes(q))
+    || (app.PackageName && app.PackageName.toLowerCase().includes(q))
+  );
+});
+
+const loadApps = async (deviceId: string) => {
+  const { requestId, signal } = appsRequest.begin();
+
+  if (!deviceId) {
+    apps.value = [];
+    loading.value = false;
+    appsRequest.finalize(requestId);
+    return;
+  }
+
+  loading.value = true;
+  apps.value = [];
+  try {
+    const response = await apiFetch(`/api/devices/${deviceId}/apps`, {
+      signal,
+      timeoutMs: 15000,
+    });
+    if (!appsRequest.isLatest(requestId)) {
+      return;
+    }
+
+    if (response.ok) {
+      apps.value = await response.json();
+    }
+  } catch (error) {
+    if (!isAbortError(error)) {
+      console.error('Failed to load apps', error);
+    }
+  } finally {
+    if (appsRequest.isLatest(requestId)) {
+      loading.value = false;
+    }
+    appsRequest.finalize(requestId);
+  }
+};
+
+const {
+  router,
+  activeTabKey,
+  deviceId,
+  activeTab,
+  tabItems,
+  activateTab,
+  closeTab,
+} = useAppManagerTabs(
+  () => t('AppPage.Title', '应用管理'),
+  async () => loadApps(deviceId.value),
+);
+
+const selectApp = (app: AppInfo) => {
+  selectedApp.value = app;
+};
+
+const onContextMenu = (event: MouseEvent, app: AppInfo) => {
+  selectedApp.value = app;
+
+  let x = event.clientX;
+  let y = event.clientY;
+  const menuWidth = 180;
+  const menuHeight = 240;
+
+  if (x + menuWidth > window.innerWidth) {
+    x = window.innerWidth - menuWidth;
+  }
+
+  if (y + menuHeight > window.innerHeight) {
+    y = window.innerHeight - menuHeight;
+  }
+
+  contextMenu.value = {
+    show: true,
+    x,
+    y,
+    app
+  };
+};
+
+const closeContextMenu = () => {
+  if (contextMenu.value.show) {
+    contextMenu.value.show = false;
+  }
+};
+
+const activeDeviceId = computed(() => deviceId.value);
+const normalizedActiveDeviceId = computed(() => normalizeDeviceId(activeDeviceId.value));
+
+const showSuccess = (message: string) => {
+  notifications.show({
+    type: 'success',
+    title: t('Common.Success', '成功'),
+    message
+  });
+};
+
+const showError = (message: string) => {
+  notifications.show({
+    type: 'error',
+    title: t('Common.OperationFailed', '操作失败'),
+    message
+  });
+};
+
+const getResponseErrorMessage = async (response: Response, fallback: string) => {
+  return readApiErrorMessage(response, fallback);
+};
+
+const triggerInstallApk = () => {
+  if (actionInProgress.value || !activeDeviceId.value) {
+    return;
+  }
+
+  apkInput.value?.click();
+};
+
+const installApk = async (file: File) => {
+  const targetDeviceId = normalizedActiveDeviceId.value;
+  if (!targetDeviceId) {
+    throw new Error(t('Common.InvalidDevice', '无效的设备标识'));
+  }
+
+  const formData = new FormData();
+  formData.append('file', file, file.name);
+  const title = t('AppPage.InstallApk', '安装 APK');
+  const preparingMessage = t('AppPage.InstallPreparing', '准备上传 {0}', file.name);
+  const controller = new AbortController();
+  const task = taskService.start({
+    title,
+    description: preparingMessage,
+    source: t('AppPage.Title', '应用管理'),
+    isIndeterminate: true,
+    isCancelable: true,
+    cancelAction: () => controller.abort()
+  });
+  const toastId = notifications.showProgress({
+    type: 'info',
+    title,
+    message: preparingMessage,
+    isIndeterminate: true,
+    isCancelable: true,
+    onCancel: () => taskService.requestCancel(task)
+  });
+
+  try {
+    const response = await uploadDeviceFile(`/api/devices/${targetDeviceId}/apps/install`, formData, {
+      signal: controller.signal,
+      onProgress: (progress) => {
+        const uploadComplete = progress.progress !== null && progress.progress >= 100;
+        const message = uploadComplete
+          ? t('AppPage.InstallWaiting', '上传完成，正在安装...')
+          : progress.total
+            ? t('AppPage.UploadingBytes', '正在上传 {0} / {1}', formatBytes(progress.loaded), formatBytes(progress.total))
+            : t('AppPage.UploadingBytesUnknown', '正在上传 {0}', formatBytes(progress.loaded));
+        taskService.update(task, {
+          detail: message,
+          progress: progress.progress ?? task.progress,
+          isIndeterminate: progress.progress === null || uploadComplete,
+          isCancelable: !uploadComplete
+        });
+        notifications.update(toastId, {
+          message,
+          progress: progress.progress ?? 0,
+          isIndeterminate: progress.progress === null || uploadComplete,
+          isCancelable: !uploadComplete
+        });
+      }
+    });
+    if (!response.ok) {
+      throw new Error(await getResponseErrorMessage(response, t('AppPage.InstallFailed', 'APK 安装失败')));
+    }
+
+    taskService.complete(task, t('AppPage.InstallSuccess', 'APK 安装成功'));
+    notifications.dismiss(toastId);
+  } catch (error) {
+    notifications.dismiss(toastId);
+    if (isAbortError(error)) {
+      const cancelledMessage = t('AppPage.InstallCancelled', '安装已取消');
+      taskService.cancel(task, cancelledMessage);
+      notifications.show({
+        type: 'warning',
+        title,
+        message: cancelledMessage
+      });
+      throw error;
+    }
+
+    taskService.fail(task, error instanceof Error ? error.message : t('AppPage.InstallFailed', 'APK 安装失败'));
+    throw error;
+  }
+};
+
+const handleApkSelected = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !activeDeviceId.value) {
+    return;
+  }
+
+  try {
+    await runAction(() => installApk(file));
+    showSuccess(t('AppPage.InstallSuccess', 'APK 安装成功'));
+    await loadApps(deviceId.value);
+  } catch (error) {
+    if (isAbortError(error)) {
+      return;
+    }
+
+    console.error('Failed to install apk', error);
+    showError(error instanceof Error ? error.message : t('AppPage.InstallFailed', 'APK 安装失败'));
+  }
+};
+
+const downloadApp = async (app: AppInfo) => {
+  const targetDeviceId = normalizedActiveDeviceId.value;
+  const packageName = normalizePackageName(app.PackageName);
+  if (!targetDeviceId) {
+    throw new Error(t('Common.InvalidDevice', '无效的设备标识'));
+  }
+  if (!packageName) {
+    throw new Error(t('AppPage.InvalidPackageName', '无效的应用包名'));
+  }
+
+  const title = t('AppPage.DownloadApkTitle', '下载 APK');
+  const preparingMessage = t('AppPage.DownloadPreparing', '准备下载 {0}', `${packageName}.apk`);
+  const controller = new AbortController();
+  const task = taskService.start({
+    title,
+    description: preparingMessage,
+    source: t('AppPage.Title', '应用管理'),
+    isIndeterminate: true,
+    isCancelable: true,
+    cancelAction: () => controller.abort()
+  });
+  const toastId = notifications.showProgress({
+    type: 'info',
+    title,
+    message: preparingMessage,
+    isIndeterminate: true,
+    isCancelable: true,
+    onCancel: () => taskService.requestCancel(task)
+  });
+
+  try {
+    const response = await requestDevice(`/api/devices/${targetDeviceId}/apps/download`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packageName }),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      throw new Error(await getResponseErrorMessage(response, t('AppPage.DownloadFailed', 'APK 下载失败')));
+    }
+
+    const blob = await readResponseBlobWithProgress(response, {
+      signal: controller.signal,
+      onProgress: (progress) => {
+        const message = progress.total
+          ? t('AppPage.DownloadingBytes', '正在下载 {0} / {1}', formatBytes(progress.loaded), formatBytes(progress.total))
+          : t('AppPage.DownloadingBytesUnknown', '正在下载 {0}', formatBytes(progress.loaded));
+        taskService.update(task, {
+          detail: message,
+          progress: progress.progress ?? task.progress,
+          isIndeterminate: progress.progress === null
+        });
+        notifications.update(toastId, {
+          message,
+          progress: progress.progress ?? 0,
+          isIndeterminate: progress.progress === null
+        });
+      }
+    });
+    triggerBlobDownload(blob, `${packageName}.apk`, 'app.apk');
+    taskService.complete(task, t('AppPage.DownloadComplete', 'APK 下载完成'));
+    notifications.dismiss(toastId);
+  } catch (error) {
+    notifications.dismiss(toastId);
+    if (isAbortError(error)) {
+      const cancelledMessage = t('AppPage.DownloadCancelled', '下载已取消');
+      taskService.cancel(task, cancelledMessage);
+      notifications.show({
+        type: 'warning',
+        title,
+        message: cancelledMessage
+      });
+      throw error;
+    }
+
+    taskService.fail(task, error instanceof Error ? error.message : t('AppPage.DownloadFailed', 'APK 下载失败'));
+    throw error;
+  }
+};
+
+const launchApp = async (app: AppInfo) => {
+  const targetDeviceId = normalizedActiveDeviceId.value;
+  const packageName = normalizePackageName(app.PackageName);
+  if (!targetDeviceId) {
+    throw new Error(t('Common.InvalidDevice', '无效的设备标识'));
+  }
+  if (!packageName) {
+    throw new Error(t('AppPage.InvalidPackageName', '无效的应用包名'));
+  }
+
+  const response = await apiFetch(`/api/devices/${targetDeviceId}/apps/launch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ packageName })
+  });
+  if (!response.ok) {
+    throw new Error(await getResponseErrorMessage(response, t('AppPage.LaunchFailed', '应用启动失败')));
+  }
+};
+
+const uninstallApp = async (app: AppInfo) => {
+  const confirmed = await dialogService.confirm(
+    t('AppPage.UninstallTitle', '卸载应用'),
+    t('AppPage.UninstallConfirm', '确认卸载该应用？'),
+    t('Common.Delete', '删除'),
+    t('Common.Cancel', '取消')
+  );
+  if (!confirmed) {
+    return;
+  }
+
+  const targetDeviceId = normalizedActiveDeviceId.value;
+  const packageName = normalizePackageName(app.PackageName);
+  if (!targetDeviceId) {
+    throw new Error(t('Common.InvalidDevice', '无效的设备标识'));
+  }
+  if (!packageName) {
+    throw new Error(t('AppPage.InvalidPackageName', '无效的应用包名'));
+  }
+
+  const response = await apiFetch(`/api/devices/${targetDeviceId}/apps/uninstall`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ packageName })
+  });
+  if (!response.ok) {
+    throw new Error(await getResponseErrorMessage(response, t('AppPage.UninstallFailed', '应用卸载失败')));
+  }
+
+  if (selectedApp.value?.PackageName === app.PackageName) {
+    selectedApp.value = null;
+  }
+};
+
+const openAppInfo = (app: AppInfo) => loadAppInfo(deviceId.value, app);
+
+const refreshApps = async () => {
+  await loadApps(deviceId.value);
+};
+
+const handleContextAction = async (action: string) => {
+  const app = contextMenu.value.app;
+  if (!app) return;
+
+  closeContextMenu();
+  try {
+    await runAction(async () => {
+      switch (action) {
+        case 'launch':
+          await launchApp(app);
+          showSuccess(t('AppPage.LaunchSuccess', '应用已启动'));
+          break;
+        case 'launch-new':
+          if (!deviceId.value) {
+            break;
+          }
+          requestWorkspaceOpen('screencast', {
+            deviceId: deviceId.value,
+            deviceName: activeTab.value?.deviceName || t('AppPage.Title', '应用管理'),
+            appPackageName: app.PackageName,
+            appDisplayName: app.Name,
+            newDisplay: true
+          });
+          await router.push({ name: 'screencast' });
+          break;
+        case 'download':
+          await downloadApp(app);
+          showSuccess(t('AppPage.DownloadSuccess', 'APK 下载已开始'));
+          break;
+        case 'copy-pkg':
+          await writeClipboardText(normalizePackageName(app.PackageName));
+          showSuccess(t('AppPage.CopyPkgSuccess', '包名已复制'));
+          break;
+        case 'uninstall':
+          await uninstallApp(app);
+          showSuccess(t('AppPage.UninstallSuccess', '应用已卸载'));
+          await loadApps(deviceId.value);
+          break;
+        case 'info':
+          await openAppInfo(app);
+          break;
+      }
+    });
+  } catch (error) {
+    if (isAbortError(error)) {
+      return;
+    }
+
+    console.error('App action failed', error);
+    showError(error instanceof Error ? error.message : t('Common.OperationFailed', '操作失败'));
+  }
+};
+
+onMounted(() => {
+  document.addEventListener('click', closeContextMenu);
+});
+
+onUnmounted(() => {
+  appsRequest.dispose();
+  document.removeEventListener('click', closeContextMenu);
+});
+</script>
+
+<style scoped>
+.page-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.header {
+  padding: 12px 24px;
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.search-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 300px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--fluent-text-secondary);
+  pointer-events: none;
+}
+
+.search-input {
+  width: 100%;
+  padding-left: 32px !important;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.content-area {
+  flex: 1;
+  overflow-y: auto;
+  position: relative;
+}
+
+.empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  background: var(--fluent-bg-layer);
+}
+
+.empty-state__icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  color: var(--fluent-text-tertiary);
+}
+
+.empty-state__title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fluent-text-primary);
+  margin-bottom: 8px;
+}
+
+.empty-state__desc {
+  font-size: 13px;
+  color: var(--fluent-text-secondary);
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--fluent-control-fill-secondary);
+  border-top-color: var(--fluent-accent-default);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-bottom: 12px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.fluent-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.fluent-table th, .fluent-table td {
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--fluent-stroke-default);
+  font-size: 14px;
+  user-select: none;
+}
+
+.fluent-table th {
+  color: var(--fluent-text-secondary);
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  background-color: var(--fluent-bg-layer);
+  z-index: 1;
+}
+
+.fluent-table tbody tr {
+  transition: background-color 0.1s ease;
+  cursor: pointer;
+}
+
+.fluent-table tbody tr:hover {
+  background-color: var(--fluent-control-fill-secondary);
+}
+
+.fluent-table tbody tr:active {
+  background-color: var(--fluent-control-fill-tertiary);
+}
+
+.fluent-table tbody tr.selected {
+  background-color: var(--fluent-accent-selection);
+}
+
+.footer-bar {
+  padding: 8px 24px;
+  font-size: 12px;
+  color: var(--fluent-text-tertiary);
+  border-top: 1px solid var(--fluent-stroke-default);
+  text-align: right;
+  background-color: var(--fluent-bg-layer);
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 1000;
+  background-color: var(--fluent-bg-layer);
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 8px;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
+  padding: 4px;
+  min-width: 160px;
+}
+
+.context-menu-item {
+  padding: 8px 12px;
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--fluent-text-primary);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  transition: background-color 0.1s;
+}
+
+.context-menu-item:hover {
+  background-color: var(--fluent-control-fill-secondary);
+}
+
+.context-menu-item.danger:hover {
+  background-color: rgba(255, 69, 58, 0.2);
+  color: #ff453a;
+}
+</style>

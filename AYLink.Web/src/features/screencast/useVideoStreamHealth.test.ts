@@ -5,6 +5,7 @@ function createVideoStreamHealthHarness() {
   const haveEnoughData = typeof HTMLMediaElement.HAVE_ENOUGH_DATA === 'number' ? HTMLMediaElement.HAVE_ENOUGH_DATA : 4;
   const haveMetadata = typeof HTMLMediaElement.HAVE_METADATA === 'number' ? HTMLMediaElement.HAVE_METADATA : 1;
   let activeConnectionId = 1;
+  let visible = true;
   let packetsReceived = 0;
   let bytesReceived = 0;
   let framesDecoded: number | null = null;
@@ -31,6 +32,8 @@ function createVideoStreamHealthHarness() {
     warn: vi.fn()
   };
   const onVideoStreamStalledConfirmed = vi.fn();
+  const onPlaybackInterrupted = vi.fn();
+  const onRenderedFrame = vi.fn();
   const close = vi.fn();
   const socket = {
     readyState: WebSocket.OPEN,
@@ -68,7 +71,7 @@ function createVideoStreamHealthHarness() {
     stallConfirmationCount: 2,
     getActiveConnectionId: () => activeConnectionId,
     isAutoReconnectSuppressed: () => false,
-    isScreencastVisible: () => true,
+    isScreencastVisible: () => visible,
     getPeerConnection: () => peerConnection,
     getSignalingSocket: () => socket,
     getVideoTrack: () => videoTrack,
@@ -79,11 +82,17 @@ function createVideoStreamHealthHarness() {
     getDeviceId: () => 'device-1',
     getTabKey: () => 'tab-1',
     onVideoStreamStalledConfirmed,
+    onPlaybackInterrupted,
+    onRenderedFrame,
     logger
   });
 
   return {
     health,
+    videoElement,
+    setVisible: (value: boolean) => { visible = value; },
+    onPlaybackInterrupted,
+    onRenderedFrame,
     close,
     logger,
     onVideoStreamStalledConfirmed,
@@ -128,6 +137,65 @@ function createVideoStreamHealthHarness() {
 }
 
 describe('useVideoStreamHealth', () => {
+  it('restarts monitoring with a fresh baseline after returning from background', async () => {
+    vi.useFakeTimers();
+    const h = createVideoStreamHealthHarness();
+    h.health.start(1);
+    h.setVisible(false);
+    h.health.stopWatchdog();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(h.getStatsCallCount()).toBe(0);
+    h.setVisible(true);
+    h.health.start(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.getStatsCallCount()).toBeGreaterThan(0);
+    expect(h.onVideoStreamStalledConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('ignores an already queued frame callback after monitoring stops', () => {
+    const h = createVideoStreamHealthHarness();
+    h.health.start(1);
+    h.health.stopVideoFrameCaptureLoop();
+    h.emitRenderedFrame();
+    expect(h.onRenderedFrame).not.toHaveBeenCalled();
+  });
+
+  it('requests playback recovery for an unexpectedly paused player', async () => {
+    const h = createVideoStreamHealthHarness();
+    Object.defineProperty(h.videoElement, 'paused', { value: true });
+    await h.health.handleWatchdog(1, 'paused');
+    expect(h.onPlaybackInterrupted).toHaveBeenCalledOnce();
+    expect(h.onVideoStreamStalledConfirmed).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('detects a missing first frame with decoded progress=%s', async (decodeProgress) => {
+    vi.useFakeTimers();
+    const h = createVideoStreamHealthHarness();
+    h.enableDecodedFrameStats();
+    h.health.start(1);
+    for (let i = 0; i < 6; i++) {
+      h.advanceVideoPackets();
+      if (decodeProgress) h.advanceDecodedFrames();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(h.onVideoStreamStalledConfirmed).toHaveBeenCalled();
+    expect(h.onVideoStreamStalledConfirmed.mock.calls[0]![0].status).toBe(
+      decodeProgress ? 'client_render_stalled_confirmed' : 'client_decode_stalled_confirmed'
+    );
+  });
+
+  it('reports rendered progress so the owner can cancel pending recovery', async () => {
+    vi.useFakeTimers();
+    const h = createVideoStreamHealthHarness();
+    h.health.start(1);
+    await vi.advanceTimersByTimeAsync(1);
+    h.emitRenderedFrame();
+    expect(h.onRenderedFrame).toHaveBeenCalledOnce();
+    h.setActiveConnectionId(2);
+    h.emitRenderedFrame();
+    expect(h.onRenderedFrame).toHaveBeenCalledOnce();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

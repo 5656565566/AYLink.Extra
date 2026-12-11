@@ -37,15 +37,12 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
     },
-  }
-  ,
+  },
   {
-    files: ['src/views/**/*.ts'],
+    files: ['**/*.vue'],
     rules: {
-      // 第一阶段先收口基础设施层，避免对现有大体量页面进行高噪音改造。
-      eqeqeq: 'off',
-      'no-empty': 'off',
-      '@typescript-eslint/no-unused-expressions': 'off',
+      // Vue 中的 TypeScript 标识符由 vue-tsc 检查，no-undef 无法识别全部 DOM 类型。
+      'no-undef': 'off',
     },
   }
 );

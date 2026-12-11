@@ -1,0 +1,41 @@
+:root[data-theme="light"] {
+  --fluent-bg-base: #f3f3f3;
+  --fluent-bg-layer: #ffffff;
+  --fluent-bg-solid: #ffffff;
+
+  --fluent-control-fill-default: rgba(255, 255, 255, 0.7);
+  --fluent-control-fill-secondary: rgba(0, 0, 0, 0.04);
+  --fluent-control-fill-tertiary: rgba(0, 0, 0, 0.02);
+  --fluent-control-fill-disabled: rgba(0, 0, 0, 0.02);
+
+  --fluent-text-primary: rgba(0, 0, 0, 0.9);
+  --fluent-text-secondary: rgba(0, 0, 0, 0.62);
+  --fluent-text-tertiary: rgba(0, 0, 0, 0.45);
+  --fluent-text-disabled: rgba(0, 0, 0, 0.36);
+  --fluent-text-on-accent: #ffffff;
+
+  --fluent-stroke-default: rgba(0, 0, 0, 0.08);
+  --fluent-stroke-secondary: rgba(0, 0, 0, 0.12);
+  --fluent-stroke-focus: #000000;
+  --fluent-scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --fluent-scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
+
+  --fluent-status-danger: #b42318;
+  --fluent-status-success: #237a29;
+  --fluent-status-warning: #805b00;
+  --fluent-danger-text: #b42318;
+  --fluent-danger-fill: rgba(180, 35, 24, 0.08);
+  --fluent-danger-stroke: rgba(180, 35, 24, 0.3);
+  --fluent-status-danger-fill: rgba(180, 35, 24, 0.06);
+  --fluent-status-danger-stroke: rgba(180, 35, 24, 0.25);
+  --fluent-status-info: #154ea0;
+  --fluent-status-info-fill: rgba(21, 78, 160, 0.08);
+  --fluent-status-info-stroke: rgba(21, 78, 160, 0.18);
+  --fluent-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' opacity='0.6'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] body.has-background-image {
+  --fluent-bg-base: rgba(243, 243, 243, 0.35);
+  --fluent-bg-layer: rgba(255, 255, 255, 0.45);
+  --fluent-bg-solid: rgba(255, 255, 255, 0.6);
+}

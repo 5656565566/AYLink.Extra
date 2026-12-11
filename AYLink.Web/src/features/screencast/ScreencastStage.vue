@@ -19,6 +19,8 @@
       ref="videoElement"
       autoplay
       playsinline
+      @pause="emit('playbackInterrupted')"
+      @error="emit('playbackInterrupted')"
       :class="{ 'fill-mode': fillMode }"
       @pointerdown="emitPointerDown"
       @pointerup="emitPointerUp"
@@ -51,6 +53,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   refsChange: [refs: ScreencastStageRefs];
+  playbackInterrupted: [];
   pointerdown: [event: PointerEvent];
   pointerup: [event: PointerEvent];
   pointermove: [event: PointerEvent];

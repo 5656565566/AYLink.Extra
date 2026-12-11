@@ -38,6 +38,143 @@
   </div>
 </template>
 
-<script lang="ts" src="./LoginView.ts"></script>
+<script setup lang="ts">
+import { ref } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { useI18n } from '../composables/useI18n';
+import { useAsyncAction } from '../features/async/useAsyncAction';
+import { login } from '../services/auth';
+import { resolveApiErrorMessage } from '../utils/api';
 
-<style scoped src="./LoginView.css"></style>
+defineOptions({ name: 'LoginView' });
+
+const { t } = useI18n();
+
+const username = ref('');
+const password = ref('');
+const errorMsg = ref('');
+const { isRunning: loading, run } = useAsyncAction();
+
+const router = useRouter();
+const route = useRoute();
+
+const handleLogin = async () => {
+  if (!username.value || !password.value) return;
+
+  errorMsg.value = '';
+
+  try {
+    const result = await run(() => login(username.value, password.value));
+    if (result.ok) {
+      const redirectPath = route.query.redirect as string || '/';
+      router.push(redirectPath);
+      return;
+    }
+
+    errorMsg.value = resolveApiErrorMessage(
+      result.payload,
+      t('LoginPage.InvalidCredentials', '用户名或密码错误')
+    );
+  } catch {
+    errorMsg.value = t('Common.NetworkRequestFailed', '网络请求失败');
+  }
+};
+</script>
+
+<style scoped>
+.login-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--fluent-bg-base);
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+}
+
+.login-card {
+  width: 360px;
+  background-color: var(--fluent-bg-layer);
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 8px;
+  padding: 40px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.4);
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.logo {
+  width: 56px;
+  height: 56px;
+  color: var(--fluent-accent-default);
+  margin-bottom: 24px;
+}
+
+.logo svg {
+  width: 100%;
+  height: 100%;
+}
+
+.title {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--fluent-text-primary);
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  font-size: 14px;
+  color: var(--fluent-text-secondary);
+  margin-bottom: 32px;
+}
+
+.login-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.input-group {
+  width: 100%;
+}
+
+.fluent-input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.error-text {
+  color: var(--fluent-status-danger);
+  font-size: 13px;
+  margin-top: -8px;
+}
+
+.login-btn {
+  width: 100%;
+  height: 36px;
+  font-size: 15px;
+  margin-top: 8px;
+}
+
+.spinner-small {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  display: inline-block;
+}
+</style>

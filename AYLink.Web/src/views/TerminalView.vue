@@ -31,6 +31,104 @@
   </div>
 </template>
 
-<script lang="ts" src="./TerminalView.ts"></script>
+<script setup lang="ts">
+import '@xterm/xterm/css/xterm.css';
+import WorkspaceTabs from '../components/WorkspaceTabs.vue';
+import { useTerminalWorkspace } from '../features/terminal/useTerminalWorkspace';
 
-<style scoped src="./TerminalView.css"></style>
+defineOptions({ name: 'TerminalView' });
+
+const {
+  t,
+  tabs,
+  activeTabKey,
+  activeTab,
+  tabItems,
+  setTerminalHost,
+  activateTab,
+  closeTab
+} = useTerminalWorkspace();
+</script>
+
+<style scoped>
+.page-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background-color: transparent;
+}
+
+.content-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background-color: transparent;
+}
+
+.empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  background: transparent;
+}
+
+.empty-state__icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  color: var(--fluent-text-tertiary);
+}
+
+.empty-state__title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fluent-text-primary);
+  margin-bottom: 8px;
+}
+
+.empty-state__desc {
+  font-size: 13px;
+  color: var(--fluent-text-secondary);
+}
+
+.terminal-panel {
+  width: 100%;
+  height: 100%;
+}
+
+.terminal-host {
+  width: 100%;
+  height: 100%;
+  padding: 8px 12px;
+}
+
+:deep(.xterm) {
+  height: 100%;
+}
+
+:deep(.xterm-viewport) {
+  background-color: transparent !important;
+}
+
+:deep(.xterm-scrollable-element) {
+  background-color: transparent !important;
+}
+
+:deep(.xterm-viewport::-webkit-scrollbar) {
+  width: 10px;
+}
+
+:deep(.xterm-viewport::-webkit-scrollbar-thumb) {
+  background-color: rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+}
+
+:deep(.xterm-viewport::-webkit-scrollbar-track) {
+  background: transparent;
+}
+</style>

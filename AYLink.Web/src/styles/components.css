@@ -1,0 +1,125 @@
+/* Shared control classes are independent of their page and usable inside portals. */
+.ui-control.ui-select {
+  background-color: var(--fluent-control-fill-default, rgba(255, 255, 255, 0.05));
+  color: var(--fluent-text-primary);
+  border: 1px solid var(--fluent-stroke-default, rgba(255, 255, 255, 0.08));
+  padding: 6px 32px 6px 12px;
+  border-radius: var(--fluent-radius-small);
+  outline: none;
+  font-size: var(--fluent-font-size-body);
+  cursor: pointer;
+  appearance: none;
+  background-image: var(--fluent-select-arrow);
+  background-size: 12px;
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  min-width: 120px;
+}
+
+.ui-control.ui-select:hover {
+  background-color: var(--fluent-control-fill-secondary, rgba(255, 255, 255, 0.08));
+}
+
+.ui-control.ui-select option {
+  background-color: var(--fluent-bg-solid);
+  color: var(--fluent-text-primary);
+}
+
+.ui-control.ui-input,
+.ui-control.ui-textarea {
+  width: 100%;
+  background-color: var(--fluent-control-fill-default, rgba(255, 255, 255, 0.05));
+  color: var(--fluent-text-primary);
+  border: 1px solid var(--fluent-stroke-default, rgba(255, 255, 255, 0.08));
+  padding: 10px 12px;
+  border-radius: var(--fluent-radius-medium);
+  outline: none;
+  font-size: var(--fluent-font-size-body);
+  font-family: inherit;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.ui-control.ui-textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.ui-control.ui-input:focus,
+.ui-control.ui-textarea:focus {
+  border-color: var(--fluent-accent-default);
+  background-color: var(--fluent-bg-solid);
+}
+
+.ui-control.ui-button {
+  background-color: var(--fluent-control-fill-default, rgba(255, 255, 255, 0.05));
+  color: var(--fluent-text-primary);
+  border: 1px solid var(--fluent-stroke-default, rgba(255, 255, 255, 0.08));
+  padding: 6px 16px;
+  border-radius: var(--fluent-radius-small);
+  cursor: pointer;
+  font-size: var(--fluent-font-size-body);
+  transition: all 0.2s;
+  min-width: 80px;
+}
+
+.ui-control.ui-button:hover {
+  background: var(--fluent-control-fill-secondary, rgba(255, 255, 255, 0.08));
+}
+
+.ui-control.ui-button:active {
+  background-color: var(--fluent-control-fill-tertiary, rgba(255, 255, 255, 0.03));
+  transform: scale(0.98);
+}
+
+.ui-control.ui-button-add {
+  background: transparent;
+  color: var(--fluent-accent-default, #60cdff);
+  border: 1px dashed var(--fluent-accent-default, #60cdff);
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+  flex: 1;
+  text-align: center;
+}
+
+.ui-control.ui-button-add:hover {
+  background: var(--fluent-accent-subtle);
+}
+
+.ui-control.ui-button-text {
+  background: transparent;
+  color: var(--fluent-text-secondary);
+  border: none;
+  padding: 6px 12px;
+  border-radius: var(--fluent-radius-small);
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.2s;
+}
+
+.ui-control.ui-button-text:hover {
+  background: var(--fluent-control-fill-default, rgba(255, 255, 255, 0.05));
+  color: var(--fluent-text-primary);
+}
+
+.ui-control.ui-button.primary {
+  background: var(--fluent-accent-default, #60cdff);
+  border-color: var(--fluent-accent-default, #60cdff);
+  color: var(--fluent-text-on-accent);
+}
+
+.ui-control.ui-button.primary:hover {
+  filter: brightness(1.05);
+}
+
+.ui-control.ui-button-danger {
+  color: var(--fluent-danger-text);
+}
+
+.ui-control.ui-button-danger:hover {
+  background: var(--fluent-danger-fill);
+  border-color: var(--fluent-danger-stroke);
+}

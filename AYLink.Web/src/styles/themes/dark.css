@@ -1,0 +1,45 @@
+:root,
+:root[data-theme="dark"] {
+  /* Fluent 深色主题的设计变量 */
+  --fluent-bg-base: #202020;
+  --fluent-bg-layer: #272727;
+  --fluent-bg-solid: #2d2d2d;
+
+  /* 控件背景 */
+  --fluent-control-fill-default: rgba(255, 255, 255, 0.06);
+  --fluent-control-fill-secondary: rgba(255, 255, 255, 0.08);
+  --fluent-control-fill-tertiary: rgba(255, 255, 255, 0.04);
+  --fluent-control-fill-disabled: rgba(255, 255, 255, 0.02);
+
+  /* 文字颜色 */
+  --fluent-text-primary: #ffffff;
+  --fluent-text-secondary: rgba(255, 255, 255, 0.78);
+  --fluent-text-tertiary: rgba(255, 255, 255, 0.54);
+  --fluent-text-disabled: rgba(255, 255, 255, 0.36);
+  --fluent-text-on-accent: #000000;
+
+  /* 边框 */
+  --fluent-stroke-default: rgba(255, 255, 255, 0.08);
+  --fluent-stroke-secondary: rgba(255, 255, 255, 0.1);
+  --fluent-stroke-focus: #ffffff;
+  --fluent-scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --fluent-scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+  --fluent-status-danger: #ff99a4;
+  --fluent-status-success: #6ccb5f;
+  --fluent-status-warning: #fce100;
+  --fluent-danger-text: #ffb9c0;
+  --fluent-danger-fill: rgba(255, 95, 109, 0.12);
+  --fluent-danger-stroke: rgba(255, 95, 109, 0.3);
+  --fluent-status-danger-fill: rgba(255, 95, 109, 0.08);
+  --fluent-status-danger-stroke: rgba(255, 95, 109, 0.25);
+  --fluent-status-info: #b8d6ff;
+  --fluent-status-info-fill: rgba(120, 178, 255, 0.14);
+  --fluent-status-info-stroke: rgba(120, 178, 255, 0.18);
+  --fluent-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' opacity='0.7'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="dark"] body.has-background-image {
+  --fluent-bg-base: rgba(32, 32, 32, 0.35);
+  --fluent-bg-layer: rgba(39, 39, 39, 0.45);
+  --fluent-bg-solid: rgba(45, 45, 45, 0.6);
+}

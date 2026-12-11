@@ -90,6 +90,8 @@ interface VideoStreamHealthOptions {
   getDeviceId: () => string;
   getTabKey: () => string;
   onVideoStreamStalledConfirmed?: (details: VideoStreamStallDetails) => void;
+  onRenderedFrame?: () => void;
+  onPlaybackInterrupted?: () => void;
   logger?: Pick<Console, 'debug' | 'info' | 'warn'>;
 }
 
@@ -99,6 +101,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
   const sourceIdleGraceMs = Math.max(options.stallThresholdMs * 3, 10000);
 
   let frameCallbackHandle: number | null = null;
+  let frameMonitorGeneration = 0;
   let watchdogTimer: number | null = null;
   let signalingDetachTimer: number | null = null;
   let watchdogCheckSeq = 0;
@@ -113,6 +116,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
   let consecutiveVideoDecodeStallDetections = 0;
   let hasLoggedIdleStaticVideo = false;
   let lastRenderedVideoFrameAt = 0;
+  let monitoringStartedAt: number | null = null;
   const debugStatsSnapshot = ref<VideoDebugStatsSnapshot>({
     capturedAt: 0,
     connectionId: 0,
@@ -125,6 +129,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
   let lastUnifiedDecision: { state: string; origin: string; action: string; reason: string } | null = null;
 
   const stopVideoFrameCaptureLoop = () => {
+    frameMonitorGeneration++;
     const videoElement = options.getVideoElement();
     if (frameCallbackHandle === null || !videoElement || typeof videoElement.cancelVideoFrameCallback !== 'function') {
       frameCallbackHandle = null;
@@ -140,6 +145,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
   };
 
   const stopWatchdog = () => {
+    watchdogCheckSeq++;
     if (watchdogTimer !== null) {
       window.clearTimeout(watchdogTimer);
       watchdogTimer = null;
@@ -171,6 +177,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
     consecutiveVideoDecodeStallDetections = 0;
     hasLoggedIdleStaticVideo = false;
     lastRenderedVideoFrameAt = 0;
+    monitoringStartedAt = null;
   };
 
   const isVideoPlaybackStarved = () => {
@@ -199,7 +206,7 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
       return false;
     }
     if (playback.renderedFrameAgeMs === null) {
-      return false;
+      return monitoringStartedAt !== null && performance.now() - monitoringStartedAt >= options.stallThresholdMs;
     }
     return playback.renderedFrameAgeMs >= options.stallThresholdMs;
   };
@@ -470,14 +477,23 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
       logger.warn('[WebRTC] Failed to read inbound video stats during stream watchdog.', error);
       return;
     }
-    if (checkSeq !== watchdogCheckSeq || connectionId !== options.getActiveConnectionId()) {
+    if (checkSeq !== watchdogCheckSeq || !shouldMonitorVideoStream(connectionId)) {
       return;
     }
 
     const inboundObservation = observeInboundVideoStream(inboundVideoStats);
     const playback = getVideoPlaybackSnapshot();
-    const decodeRenderStalled = inboundObservation.hasBaseline && inboundObservation.hasAdvanced && inboundObservation.framesDecodedStalled && isVideoDecodeRenderStalled(playback);
-    const renderStalled = inboundObservation.hasBaseline && inboundObservation.hasAdvanced && !inboundObservation.framesDecodedStalled && isVideoDecodeRenderStalled(playback);
+    if (playback.paused || options.getVideoElement()?.error) {
+      markUnstable(connectionId, 'playback_interrupted');
+      options.onPlaybackInterrupted?.();
+      return;
+    }
+    const firstFrameOverdue = playback.renderedFrameAgeMs === null && inboundObservation.hasBaseline
+      && inboundObservation.hasAdvanced && isVideoDecodeRenderStalled(playback);
+    const decodeRenderStalled = firstFrameOverdue && !inboundVideoStats?.framesDecoded
+      || inboundObservation.hasBaseline && inboundObservation.hasAdvanced && inboundObservation.framesDecodedStalled && isVideoDecodeRenderStalled(playback);
+    const renderStalled = firstFrameOverdue && !!inboundVideoStats?.framesDecoded
+      || inboundObservation.hasBaseline && inboundObservation.hasAdvanced && !inboundObservation.framesDecodedStalled && isVideoDecodeRenderStalled(playback);
 
     if (inboundObservation.hasAdvanced && !decodeRenderStalled && !renderStalled) {
       markVideoStreamAdvanced(stateMachine, connectionId, now);
@@ -604,7 +620,10 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
   };
 
   const runScheduledWatchdog = async (connectionId: number, reason: string) => {
-    await handleWatchdog(connectionId, reason);
+    const pending = handleWatchdog(connectionId, reason);
+    const checkSeq = watchdogCheckSeq;
+    await pending;
+    if (checkSeq !== watchdogCheckSeq) return;
     void refreshDebugStatsSnapshot();
     if (shouldMonitorVideoStream(connectionId)) {
       scheduleWatchdog(connectionId, getNextWatchdogDelay(), 'inbound_rtp_watchdog');
@@ -616,8 +635,10 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
     stopWatchdog();
     resetWatchdogState();
     markVideoStreamConnecting(stateMachine, connectionId, performance.now());
+    monitoringStartedAt = performance.now();
 
     const source = options.getVideoElement();
+    const monitorGeneration = frameMonitorGeneration;
     if (!source) {
       return;
     }
@@ -631,10 +652,13 @@ export function useVideoStreamHealth(options: VideoStreamHealthOptions) {
         return;
       }
       frameCallbackHandle = source.requestVideoFrameCallback(() => {
+        if (monitorGeneration !== frameMonitorGeneration || connectionId !== options.getActiveConnectionId()
+          || options.getVideoElement() !== source) return;
         const now = performance.now();
         lastRenderedVideoFrameAt = now;
         options.syncVideoFrameSize();
         markRenderedFrameAdvanced(connectionId, now);
+        options.onRenderedFrame?.();
         scheduleWatchdog(connectionId, options.stallThresholdMs, 'rendered_frame_timeout');
         scheduleNextFrame();
       });

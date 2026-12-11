@@ -197,7 +197,7 @@
     </div>
 
     <!-- 编码器列表弹窗 -->
-    <div v-if="showEncodersDialog" class="dialog-overlay" @click.self="closeEncodersDialog">
+    <DialogOverlay v-if="showEncodersDialog" class="dialog-overlay" @click.self="closeEncodersDialog">
       <div class="dialog encoders-dialog">
         <div class="dialog-header">
           <h3 class="dialog-title">{{ t('HomeView.EncoderList', '编码器列表') }} - {{ encodersDeviceName }}</h3>
@@ -234,9 +234,9 @@
           <button class="primary" @click="closeEncodersDialog">{{ t('Common.Close', '关闭') }}</button>
         </div>
       </div>
-    </div>
+    </DialogOverlay>
 
-    <div v-if="showEncoderTargetDialog" class="dialog-overlay encoder-target-overlay" @click.self="closeEncoderTargetDialog">
+    <DialogOverlay v-if="showEncoderTargetDialog" class="dialog-overlay encoder-target-overlay" @click.self="closeEncoderTargetDialog">
       <div class="dialog encoder-target-dialog">
         <div class="dialog-header">
           <h3 class="dialog-title">{{ t('HomeView.ApplyEncoder', '应用编码器') }}</h3>
@@ -250,130 +250,17 @@
           <button class="primary" :disabled="applyingEncoder" @click="applySelectedEncoder('video')">{{ t('HomeView.ApplyVideoEncoder', '应用到视频') }}</button>
         </div>
       </div>
-    </div>
+    </DialogOverlay>
 
     <!-- 添加设备弹窗 -->
-    <div v-if="showAddDialog" class="dialog-overlay" @click.self="closeAddDeviceDialog">
-      <div class="dialog add-device-dialog">
-        <div class="dialog-header">
-          <h3 class="dialog-title">{{ t('HomeView.AddDevice', '添加设备') }}</h3>
-        </div>
-        <div class="dialog-content">
-          <div class="add-device-mode-switch" role="tablist" :aria-label="t('HomeView.ConnectionType', '连接方式')">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="addDeviceMode === 'wifi'"
-              :class="{ active: addDeviceMode === 'wifi' }"
-              @click="selectAddDeviceMode('wifi')"
-            >
-              <Wifi120Regular />
-              {{ t('HomeView.NetworkADB', '网络 ADB') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="addDeviceMode === 'usb'"
-              :class="{ active: addDeviceMode === 'usb' }"
-              @click="selectAddDeviceMode('usb')"
-            >
-              <PlugConnected20Regular />
-              {{ t('HomeView.LocalUSB', '本地 USB') }}
-            </button>
-          </div>
+    <AddDeviceDialog
+      v-if="showAddDialog"
+      :devices="devices"
+      @close="showAddDialog = false"
+      @added="fetchDevices"
+    />
 
-          <p v-if="addDeviceMode === 'wifi'" class="dialog-subtitle">
-            {{ t('HomeView.AddDeviceSubtitle', '通过网络调试 (Wi-Fi) 连接设备') }}
-          </p>
-          <p v-else class="dialog-subtitle">
-            {{ t('HomeView.AddUSBDeviceSubtitle', '选择一台已连接到 Agent 主机的 USB 调试设备') }}
-          </p>
-
-          <div class="form-group">
-            <input type="text" v-model="newDeviceName" :placeholder="t('HomeView.DeviceNameOptional', '设备名称 (可选)')" />
-          </div>
-
-          <template v-if="addDeviceMode === 'wifi'">
-            <div class="form-group">
-              <input type="text" v-model="newDeviceIp" :placeholder="t('HomeView.DeviceIpPlaceholder', 'IP 地址 (例如: 127.0.0.1)')" autofocus />
-            </div>
-            <div class="form-group">
-              <input type="text" v-model="newDevicePort" :placeholder="t('HomeView.DevicePortPlaceholder', '端口号 (可选, 默认为 5555)')" />
-            </div>
-            <div class="form-group">
-              <input type="text" v-model="newDevicePairingPort" :placeholder="t('HomeView.PairingPortPlaceholder', '配对端口 (可选 安卓 无线调试配对 流程)')" />
-            </div>
-            <div class="form-group">
-              <input type="text" v-model="newDevicePairingCode" :placeholder="t('HomeView.PairingCodePlaceholder', '配对码 (可选)')" @keyup.enter="addDevice" />
-            </div>
-          </template>
-
-          <div v-else class="usb-device-picker">
-            <div class="usb-device-picker__toolbar">
-              <span>{{ t('HomeView.USBDevices', 'USB 设备') }}</span>
-              <button
-                type="button"
-                class="icon-btn"
-                :title="t('HomeView.RefreshUSBDevices', '重新扫描 USB 设备')"
-                :disabled="loadingUsbDevices"
-                @click="fetchUsbDevices"
-              >
-                <ArrowClockwise20Regular :class="{ spinning: loadingUsbDevices }" />
-              </button>
-            </div>
-
-            <div v-if="loadingUsbDevices" class="usb-device-state">
-              <div class="spinner"></div>
-              <span>{{ t('HomeView.ScanningUSBDevices', '正在扫描 USB 设备...') }}</span>
-            </div>
-            <div v-else-if="usbDiscoveryError" class="usb-device-state usb-device-state--error">
-              {{ usbDiscoveryError }}
-            </div>
-            <div v-else-if="discoveredUsbDevices.length === 0" class="usb-device-state">
-              {{ t('HomeView.NoUSBDevices', '未发现本地 USB ADB 设备') }}
-            </div>
-            <div v-else class="usb-device-list" role="radiogroup" :aria-label="t('HomeView.USBDevices', 'USB 设备')">
-              <button
-                v-for="device in discoveredUsbDevices"
-                :key="device.serial"
-                type="button"
-                role="radio"
-                class="usb-device-option"
-                :class="{ selected: selectedUsbSerial === device.serial }"
-                :aria-checked="selectedUsbSerial === device.serial"
-                :disabled="!isUsbDeviceSelectable(device)"
-                @click="selectUsbDevice(device)"
-              >
-                <span class="usb-device-option__radio" aria-hidden="true"></span>
-                <span class="usb-device-option__info">
-                  <span class="usb-device-option__name">{{ device.model || t('Devices.UnknownDevice', '未知设备') }}</span>
-                  <span class="usb-device-option__serial">{{ device.serial }}</span>
-                </span>
-                <span
-                  class="usb-device-option__status"
-                  :class="{ available: isADBDeviceOnline(device) && !isUsbDeviceAdded(device.serial) }"
-                >
-                  {{ getUsbDeviceStatusText(device) }}
-                </span>
-              </button>
-            </div>
-          </div>
-          <div v-if="addError" class="error-msg">{{ addError }}</div>
-        </div>
-        <div class="dialog-footer-grid">
-          <button
-            class="primary"
-            @click="addDevice"
-            :disabled="adding || (addDeviceMode === 'usb' && !canAddSelectedUsbDevice)"
-          >
-            {{ addDeviceActionText }}
-          </button>
-          <button class="transparent" @click="closeAddDeviceDialog">{{ t('Common.Cancel', '取消') }}</button>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="showRenameDialog" class="dialog-overlay" @click.self="closeRenameDialog">
+    <DialogOverlay v-if="showRenameDialog" class="dialog-overlay" @click.self="closeRenameDialog">
       <div class="dialog">
         <div class="dialog-header">
           <h3 class="dialog-title">{{ t('HomeView.RenameDevice', '重命名设备') }}</h3>
@@ -392,10 +279,733 @@
           <button class="transparent" @click="closeRenameDialog">{{ t('Common.Cancel', '取消') }}</button>
         </div>
       </div>
-    </div>
+    </DialogOverlay>
   </div>
 </template>
 
-<script lang="ts" src="./HomeView.ts"></script>
+<script setup lang="ts">
+import AddDeviceDialog from '../features/home/components/AddDeviceDialog.vue';
+import DialogOverlay from '../components/DialogOverlay.vue';
+import {
+  Desktop20Regular,
+  PlugConnected20Regular,
+  Wifi120Regular,
+} from '@vicons/fluent';
+import FluentDropdown from '../components/FluentDropdown.vue';
+import { useHomeDevices } from '../features/home/useHomeDevices';
 
-<style scoped src="./HomeView.css"></style>
+defineOptions({ name: 'HomeView' });
+
+const {
+  t,
+  devices,
+  fetchDevices,
+  isPreviewMode,
+  visibleDevices,
+  selectedDeviceCount,
+  loading,
+  showAddDialog,
+  showMoreActionsMenu,
+  renaming,
+  renameError,
+  showRenameDialog,
+  renameDeviceName,
+  showEncodersDialog,
+  showEncoderTargetDialog,
+  fetchingEncoders,
+  applyingEncoder,
+  deviceEncoders,
+  filteredDeviceEncoders,
+  encoderSearchKeyword,
+  encodersDeviceName,
+  selectedEncoder,
+  activeMenuDeviceId,
+  selectedGroupId,
+  groupDropdownOptions,
+  availableGroups,
+  canManageDevices,
+  canControlDevices,
+  canAccessFiles,
+  canAccessTerminal,
+  formatDeviceGroups,
+  prepareGroupDropdown,
+  selectGroup,
+  isDeviceSelected,
+  toggleDeviceSelection,
+  getDevicePreviewUrl,
+  isDevicePreviewLoading,
+  toggleMenu,
+  toggleMoreActionsMenu,
+  toggleDeviceViewMode,
+  handleRefreshDevices,
+  deleteSelectedDevices,
+  openAddDeviceDialog,
+  getStoredDeviceTransport,
+  deleteDevice,
+  openRenameDialog,
+  closeRenameDialog,
+  submitRenameDevice,
+  openScreencast,
+  openNewDisplayScreencast,
+  openTerminal,
+  openFileManager,
+  openAppManager,
+  showEncoderList,
+  closeEncodersDialog,
+  selectEncoder,
+  closeEncoderTargetDialog,
+  applySelectedEncoder,
+  openDeviceSettings
+} = useHomeDevices();
+</script>
+
+<style scoped>
+.page-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.header {
+  padding: 16px 24px;
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.group-select {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+}
+
+.label {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.content-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  color: var(--fluent-text-secondary);
+  font-size: 14px;
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--fluent-control-fill-secondary);
+  border-top-color: var(--fluent-accent-default);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-bottom: 16px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* 列表样式 */
+.list-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px 150px 180px;
+  padding: 12px 24px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--fluent-text-primary);
+  border-bottom: 1px solid var(--fluent-stroke-default);
+}
+
+.list-body {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.preview-grid {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+  padding: 20px 24px 28px;
+  align-content: start;
+}
+
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--fluent-control-fill-default), var(--fluent-bg-layer));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+}
+
+.preview-screen-button {
+  border: none;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.preview-screen {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #0b0b0d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.preview-screen-button:hover .preview-play-icon {
+  transform: scale(1.05);
+}
+
+.preview-screen-button--offline {
+  cursor: not-allowed;
+}
+
+.preview-screen-button--offline .preview-screen {
+  opacity: 0.7;
+}
+
+.preview-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.preview-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
+.preview-spinner {
+  margin-bottom: 0;
+}
+
+.preview-play-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.preview-play-icon {
+  width: 88px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.7);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.preview-play-icon svg {
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.24));
+}
+
+.preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.preview-meta__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fluent-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-meta__subtitle,
+.preview-meta__group {
+  font-size: 12px;
+  color: var(--fluent-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.preview-action-btn {
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--fluent-stroke-default);
+  background: var(--fluent-control-fill-default);
+  color: var(--fluent-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.preview-action-btn:hover {
+  background: var(--fluent-control-fill-secondary);
+}
+
+.preview-action-btn:active {
+  transform: scale(0.98);
+}
+
+.preview-more {
+  width: 100%;
+}
+
+.preview-more .preview-action-btn {
+  width: 100%;
+}
+
+.preview-dropdown-menu {
+  left: auto;
+  right: 0;
+  top: calc(100% + 6px);
+}
+
+.list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px 150px 180px;
+  padding: 16px 24px;
+  align-items: center;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.list-row:hover {
+  background-color: var(--fluent-control-fill-secondary);
+}
+
+.list-row--selected {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.list-row--selected::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--fluent-accent-default);
+}
+
+.col-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.device-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fluent-text-primary);
+}
+
+.device-ip {
+  font-size: 12px;
+  color: var(--fluent-text-secondary);
+}
+
+.col-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.device-group-text {
+  font-size: 13px;
+  color: var(--fluent-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.col-conn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.list-header .col-conn {
+  text-align: center;
+  display: block;
+}
+
+.connection-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--fluent-text-primary);
+}
+
+.connection-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--fluent-text-primary);
+}
+
+.col-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  position: relative;
+}
+
+.list-header .col-actions {
+  display: block;
+  text-align: right;
+}
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--fluent-control-fill-default);
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 4px;
+  color: var(--fluent-text-primary);
+  padding: 0;
+  transition: all 0.2s ease;
+}
+
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.icon-btn:hover {
+  background: var(--fluent-control-fill-secondary);
+}
+
+.icon-btn:active {
+  background: var(--fluent-control-fill-tertiary);
+  transform: scale(0.96);
+}
+
+/* 下拉菜单 */
+.dropdown-container {
+  position: relative;
+  display: inline-flex;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  background-color: var(--fluent-bg-layer);
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 140px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+}
+
+.actions .dropdown-menu {
+  left: 0;
+  right: auto;
+  min-width: 160px;
+}
+
+.dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  color: var(--fluent-text-primary);
+  font-size: 14px;
+  text-align: left;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.col-actions .dropdown-item {
+  justify-content: center;
+  text-align: center;
+}
+
+.dropdown-item:hover:not(:disabled) {
+  background-color: var(--fluent-control-fill-secondary);
+}
+
+.dropdown-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dropdown-item.danger {
+  color: var(--fluent-status-danger);
+}
+
+.dropdown-item.danger:hover:not(:disabled) {
+  background-color: rgba(255, 153, 164, 0.1);
+}
+
+.dropdown-divider {
+  height: 1px;
+  background-color: var(--fluent-stroke-default);
+  margin: 4px 0;
+}
+
+.item-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* 对话框 */
+.dialog-overlay {
+  background-color: var(--fluent-overlay-subtle);
+  z-index: 1000;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.dialog {
+  background-color: var(--fluent-bg-layer);
+  border: 1px solid var(--fluent-stroke-secondary);
+  border-radius: 8px;
+  width: 400px;
+  max-width: 90vw;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  animation: slideUp 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.dialog-header {
+  padding: 16px 24px;
+}
+
+.dialog-title {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.dialog-subtitle {
+  font-size: 14px;
+  margin-top: 0;
+  margin-bottom: 16px;
+  color: var(--fluent-text-primary);
+}
+
+.dialog-content {
+  padding: 0 24px 24px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.form-group label {
+  font-size: 14px;
+}
+
+.form-group input {
+  width: 100%;
+}
+
+.error-msg {
+  color: var(--fluent-status-danger);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+.dialog-footer-grid {
+  padding: 16px 24px;
+  background-color: var(--fluent-bg-solid);
+  border-top: 1px solid var(--fluent-stroke-default);
+  border-radius: 0 0 8px 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.dialog-footer-grid button {
+  width: 100%;
+  justify-content: center;
+}
+
+.encoders-dialog {
+  width: 420px;
+}
+
+.encoders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.encoder-search {
+  width: 100%;
+  height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: 4px;
+  background: var(--fluent-control-fill-default);
+  color: var(--fluent-text-primary);
+  font-size: 14px;
+  outline: none;
+}
+
+.encoder-search:hover {
+  background: var(--fluent-control-fill-secondary);
+}
+
+.encoder-search:focus {
+  border-color: var(--fluent-accent-default);
+  background: var(--fluent-control-fill-default);
+}
+
+.encoder-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.encoder-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fluent-text-primary);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.encoder-item:hover {
+  background: var(--fluent-control-fill-secondary);
+}
+
+.encoder-target-overlay {
+  z-index: 1100;
+}
+
+.encoder-target-dialog {
+  width: 380px;
+}
+
+.encoder-target-name {
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--fluent-control-fill-default);
+  color: var(--fluent-text-primary);
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.encoder-target-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.encoder-target-actions button {
+  justify-content: center;
+  min-width: 0;
+}
+
+.no-encoders {
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--fluent-control-fill-default);
+  color: var(--fluent-text-secondary);
+  text-align: center;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .preview-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    padding: 16px;
+  }
+
+  .title-bar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 520px) {
+  .encoders-dialog,
+  .encoder-target-dialog {
+    width: min(420px, 90vw);
+  }
+
+  .encoder-target-actions {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

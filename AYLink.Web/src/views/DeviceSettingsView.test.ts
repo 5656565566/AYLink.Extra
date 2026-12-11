@@ -76,5 +76,27 @@ describe('DeviceSettingsView', () => {
     await vm.saveSettings();
 
     expect(savedBody?.VideoEncoder).toBe('OMX.qcom.video.encoder.avc');
+    wrapper.unmount();
+  });
+
+  it('updates a device boolean through the compact switch and saves the selected value', async () => {
+    let savedBody: Record<string, unknown> = {};
+    apiFetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url === '/api/devices') return jsonResponse([{ Id: 1, Name: 'Pixel' }]);
+      if (options?.method === 'PUT') {
+        savedBody = JSON.parse(String(options.body));
+        return jsonResponse(savedBody);
+      }
+      return jsonResponse({ Video: true });
+    });
+    const wrapper = mount(DeviceSettingsView);
+    await flushPromises();
+    const toggle = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]')[0]!;
+    expect(toggle.element.checked).toBe(true);
+    await toggle.setValue(false);
+    const vm = wrapper.vm as unknown as { saveSettings: () => Promise<void> };
+    await vm.saveSettings();
+    expect(savedBody.Video).toBe(false);
+    wrapper.unmount();
   });
 });

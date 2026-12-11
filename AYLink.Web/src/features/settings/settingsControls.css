@@ -1,0 +1,43 @@
+.settings-view .dialog-overlay {
+  background-color: var(--fluent-overlay-default);
+  z-index: 1000;
+}
+
+.settings-view .dialog {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  background-color: var(--fluent-bg-layer);
+  border: 1px solid var(--fluent-stroke-default);
+  border-radius: var(--fluent-radius-large);
+  box-shadow: var(--fluent-shadow-dialog);
+}
+
+.settings-view .dialog-header {
+  padding: 18px 20px 0;
+}
+
+.settings-view .dialog-title {
+  margin: 0;
+  font-size: 18px;
+  color: var(--fluent-text-primary);
+}
+
+.settings-view .dialog-content {
+  padding: 16px 20px 20px;
+}
+
+.settings-view .dialog-footer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.settings-view .form-group {
+  margin-bottom: 12px;
+}
+
+.settings-view .error-text {
+  color: var(--fluent-status-danger);
+  font-size: 13px;
+}

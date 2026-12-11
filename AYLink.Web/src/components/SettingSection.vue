@@ -7,6 +7,32 @@
   </div>
 </template>
 
-<script lang="ts" src="./SettingSection.ts"></script>
+<script setup lang="ts">
+defineOptions({ name: 'SettingSection' });
+defineProps({
+  title: {
+    type: String,
+    required: false,
+    default: undefined
+  }
+});
+</script>
 
-<style scoped src="./SettingSection.css"></style>
+<style scoped>
+.setting-section {
+  margin-bottom: 32px;
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: var(--fluent-text-primary);
+}
+
+.section-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+</style>

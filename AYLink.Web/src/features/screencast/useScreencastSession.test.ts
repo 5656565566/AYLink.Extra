@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
-import { createCastConnectionSchedulerState } from './connectionScheduler';
+import { createCastConnectionSchedulerState, enableAutoReconnect } from './connectionScheduler';
 import { createScreencastSessionRuntimeState, useScreencastSession, type UseScreencastSessionOptions } from './useScreencastSession';
 import type { PersistedCastConnection } from '../../types/screencast';
 
@@ -50,6 +50,7 @@ function createPersistedConnection(overrides: Partial<PersistedCastConnection> =
     remoteTracks: new Map(),
     remoteVideoStream: new MediaStream(),
     remoteAudioStream: new MediaStream(),
+    audioElement: document.createElement('audio'),
     pendingCandidates: [],
     ...overrides
   };
@@ -103,9 +104,8 @@ function createHarness(overrides: Partial<UseScreencastSessionOptions> = {}) {
     getSessionReleaseTarget: () => ({ deviceId: 'device-1', sessionId: '' }),
     getRestorableSessionId: () => '',
     setRestorableSessionId: vi.fn(),
-    postScrcpySessionAction: vi.fn(),
-    stopScrcpySessionHeartbeat: vi.fn(),
-    startScrcpySessionHeartbeat: vi.fn(),
+    releaseCastSession: vi.fn(),
+    refreshCastPage: vi.fn(),
     disposeAllPersistedConnections: vi.fn(() => persistedConnections.clear()),
     getPersistedConnection: (tabKey) => persistedConnections.get(tabKey) ?? null,
     disposePersistedConnection: vi.fn((tabKey) => persistedConnections.delete(tabKey)),
@@ -141,7 +141,7 @@ function createHarness(overrides: Partial<UseScreencastSessionOptions> = {}) {
       schedulerState.isStartConnectionInFlight = false;
       schedulerState.activeConnectionTargetKey = '';
     }),
-    enableAutoReconnect: vi.fn(),
+    enableAutoReconnect: vi.fn(() => enableAutoReconnect(schedulerState)),
     scheduleReconnect: vi.fn(),
     resetSignalingDetachState: vi.fn(),
     resetVideoStreamWatchdogState: vi.fn(),
@@ -423,19 +423,19 @@ describe('useScreencastSession', () => {
       ticketResponse: createResponse({ sessionId: 'restored-session', ticket: 'ticket 1' })
     }));
     const setRestorableSessionId = vi.fn();
-    const postScrcpySessionAction = vi.fn();
+    const releaseCastSession = vi.fn();
     const harness = createHarness({
       getRestorableSessionId: () => 'restored-session',
       getSessionReleaseTarget: () => ({ deviceId: 'device-1', sessionId: 'restored-session' }),
       setRestorableSessionId,
-      postScrcpySessionAction,
+      releaseCastSession,
       requestSignalTicket
     });
 
     await harness.session.lifecycle.start();
 
     expect(requestSignalTicket).toHaveBeenCalledWith('restored-session', { newPeerConnection: true });
-    expect(postScrcpySessionAction).not.toHaveBeenCalledWith('release', 'device-1', 'restored-session');
+    expect(releaseCastSession).not.toHaveBeenCalledWith('device-1', 'restored-session');
     expect(setRestorableSessionId).toHaveBeenCalledWith('tab-1', 'restored-session');
     harness.restoreWebSocket();
   });
@@ -462,14 +462,16 @@ describe('useScreencastSession', () => {
 
   it('restores active persisted snapshots into runtime state and media elements', () => {
     const harness = createHarness();
+    harness.schedulerState.suppressAutoReconnect = true;
     const persisted = createPersistedConnection();
     harness.persistedConnections.set('tab-1', persisted);
 
     expect(harness.session.lifecycle.restore('tab-1')).toBe(true);
+    expect(harness.schedulerState.suppressAutoReconnect).toBe(false);
 
     expect(harness.runtime.peerConnection).toBe(persisted.peerConnection);
     expect(harness.videoElement.srcObject).toBe(persisted.remoteVideoStream);
-    expect(harness.audioElement.srcObject).toBe(persisted.remoteAudioStream);
+    expect(harness.audioElement.srcObject).toBeNull();
     expect(harness.backgroundAudioElement.srcObject).toBe(persisted.remoteAudioStream);
     expect(harness.options.wirePeerConnectionEventHandlers).toHaveBeenCalled();
     expect(harness.options.startVideoFrameMonitor).toHaveBeenCalledWith(1);
@@ -492,7 +494,7 @@ describe('useScreencastSession', () => {
     harness.runtime.peerConnection = createPeerConnection('connected');
     harness.runtime.dataChannel = createChannel('control');
 
-    harness.session.lifecycle.stop(true, 'tab-1', { disposeOtherPersistedConnections: false });
+    harness.session.lifecycle.stop(true, 'tab-1');
 
     expect(harness.options.captureCurrentVideoFrame).toHaveBeenCalledWith('tab-1');
     expect(harness.options.persistCastConnectionSnapshot).toHaveBeenCalled();

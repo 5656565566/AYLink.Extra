@@ -135,22 +135,43 @@
         </div>
       </div>
       <div v-else class="preview-grid">
-        <article v-for="device in visibleDevices" :key="device.Id" class="preview-card">
+        <article v-for="device in visibleDevices" :key="device.Id" class="preview-card" :class="{ 'preview-card--landscape': landscapeDevices[device.Id] }">
+          <div class="preview-heading">
+            <div class="preview-meta">
+              <span
+                class="preview-device-info"
+                tabindex="0"
+                :title="device.IpAddress ? `${device.IpAddress}:${device.Port}` : device.Serial || undefined"
+                :aria-label="device.IpAddress ? `${device.IpAddress}:${device.Port}` : device.Serial || undefined"
+              >
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.4" />
+                  <path d="M8 7.5a2 2 0 0 1 4 .3c0 1.5-2 1.5-2 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  <circle cx="10" cy="13.5" r=".8" fill="currentColor" />
+                </svg>
+              </span>
+              <div class="preview-meta__title" :title="device.Name || device.Serial || undefined">{{ device.Name || device.Serial || t('Devices.UnknownDevice', '未知设备') }}</div>
+            </div>
+            <span class="preview-status" :class="{ 'preview-status--online': String(device.Status || '').toLowerCase() === 'online' }" :title="String(device.Status || '')"></span>
+          </div>
           <button
             class="preview-screen-button"
             :class="{ 'preview-screen-button--offline': String(device.Status || '').toLowerCase() !== 'online' }"
             :title="t('HomeView.StartCast', '启动投屏')"
+            :disabled="!canControlDevices || String(device.Status || '').toLowerCase() !== 'online'"
             @click="openScreencast(device)"
           >
-            <div class="preview-screen">
+            <div class="preview-screen" :style="{ aspectRatio: previewRatios[device.Id] || '9 / 16' }">
               <img
                 v-if="getDevicePreviewUrl(device.Id)"
                 class="preview-image"
                 :src="getDevicePreviewUrl(device.Id)"
+                @load="updatePreviewOrientation(device.Id, $event)"
                 :alt="device.Name || device.Serial || t('Devices.UnknownDevice', '未知设备')"
               />
               <div v-else class="preview-placeholder">
                 <div v-if="isDevicePreviewLoading(device.Id)" class="spinner preview-spinner"></div>
+                <span v-else>{{ String(device.Status || '').toLowerCase() === 'online' ? t('HomeView.NoPreview', '暂无预览') : t('HomeView.DeviceOffline', '设备离线') }}</span>
               </div>
               <div class="preview-play-overlay" aria-hidden="true">
                 <div class="preview-play-icon">
@@ -162,13 +183,8 @@
             </div>
           </button>
 
-          <div class="preview-meta">
-            <div class="preview-meta__title">{{ device.Name || device.Serial || t('Devices.UnknownDevice', '未知设备') }}</div>
-            <div class="preview-meta__subtitle">{{ device.IpAddress ? `${device.IpAddress}:${device.Port}` : device.Serial }}</div>
-            <div class="preview-meta__group">{{ formatDeviceGroups(device) }}</div>
-          </div>
-
           <div class="preview-actions">
+            <span class="preview-meta__group" :title="formatDeviceGroups(device)">{{ formatDeviceGroups(device) === t('HomeView.AllDevices', '全部设备') ? '' : formatDeviceGroups(device) }}</span>
             <button v-if="canAccessFiles" class="preview-action-btn" @click.stop="openFileManager(device)">
               {{ t('Common.Files', '文件') }}
             </button>
@@ -176,10 +192,11 @@
               {{ t('Common.Apps', '应用') }}
             </button>
             <div v-if="canControlDevices || canAccessTerminal || canManageDevices" class="dropdown-container preview-more">
-              <button class="preview-action-btn" @click.stop="toggleMenu(device.Id)">
-                {{ t('HomeView.MoreActions', '更多') }}
+              <button class="preview-action-btn preview-more-trigger" :aria-label="t('HomeView.MoreActions', '更多操作')" :aria-expanded="activeMenuDeviceId === device.Id" @click.stop="openPreviewMenu(device.Id, $event)">
+                <span aria-hidden="true">···</span>
               </button>
-              <div v-if="activeMenuDeviceId === device.Id" class="dropdown-menu preview-dropdown-menu">
+              <Teleport to="body">
+              <div v-if="activeMenuDeviceId === device.Id" class="dropdown-container dropdown-menu preview-dropdown-menu" :style="previewMenuStyle" @click="activeMenuDeviceId = null">
                 <button v-if="canControlDevices" class="dropdown-item" @click.stop="openNewDisplayScreencast(device)">{{ t('HomeView.NewDisplay', '新建显示') }}</button>
                 <button v-if="canAccessTerminal" class="dropdown-item" @click.stop="openTerminal(device)">{{ t('HomeView.OpenTerminal', '打开终端') }}</button>
                 <button v-if="canManageDevices" class="dropdown-item" @click.stop="openDeviceSettings(device)">{{ t('DeviceSettings.Title', '设备设置') }}</button>
@@ -190,6 +207,7 @@
                   {{ t('HomeView.DeleteDevices', '删除设备') }}
                 </button>
               </div>
+              </Teleport>
             </div>
           </div>
         </article>
@@ -284,6 +302,7 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue';
 import AddDeviceDialog from '../features/home/components/AddDeviceDialog.vue';
 import DialogOverlay from '../components/DialogOverlay.vue';
 import {
@@ -357,6 +376,44 @@ const {
   applySelectedEncoder,
   openDeviceSettings
 } = useHomeDevices();
+
+const landscapeDevices = ref<Record<string, boolean>>({});
+const previewRatios = ref<Record<string, string>>({});
+const previewMenuStyle = ref<Record<string, string>>({});
+const updatePreviewOrientation = (id: number | string, event: Event) => {
+  const image = event.target as HTMLImageElement;
+  landscapeDevices.value[id] = image.naturalWidth > image.naturalHeight;
+  if (image.naturalWidth && image.naturalHeight) {
+    previewRatios.value[id] = `${image.naturalWidth} / ${image.naturalHeight}`;
+  }
+};
+const openPreviewMenu = (id: number, event: MouseEvent) => {
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const below = window.innerHeight - bounds.bottom;
+  previewMenuStyle.value = {
+    left: `${Math.max(8, Math.min(bounds.right - 180, window.innerWidth - 188))}px`,
+    ...(below >= 280 || below >= bounds.top
+      ? { top: `${bounds.bottom + 6}px`, maxHeight: `${Math.max(80, below - 14)}px` }
+      : { bottom: `${window.innerHeight - bounds.top + 6}px`, maxHeight: `${Math.max(80, bounds.top - 14)}px` })
+  };
+  toggleMenu(id);
+};
+const dismissPreviewMenu = (event?: Event) => {
+  if (event?.type === 'scroll' && (event.target as Element | null)?.closest?.('.preview-dropdown-menu')) return;
+  if (isPreviewMode.value && (!event || event.type !== 'keydown' || (event as KeyboardEvent).key === 'Escape')) {
+    activeMenuDeviceId.value = null;
+  }
+};
+onMounted(() => {
+  document.addEventListener('keydown', dismissPreviewMenu);
+  window.addEventListener('resize', dismissPreviewMenu);
+  document.addEventListener('scroll', dismissPreviewMenu, true);
+});
+onUnmounted(() => {
+  document.removeEventListener('keydown', dismissPreviewMenu);
+  window.removeEventListener('resize', dismissPreviewMenu);
+  document.removeEventListener('scroll', dismissPreviewMenu, true);
+});
 </script>
 
 <style scoped>
@@ -394,6 +451,7 @@ const {
 }
 
 .content-area {
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -444,8 +502,9 @@ const {
   flex: 1;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  grid-auto-flow: row;
+  gap: 16px;
   padding: 20px 24px 28px;
   align-content: start;
 }
@@ -453,12 +512,54 @@ const {
 .preview-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+  min-width: 0;
+  gap: 0;
+  padding: 0;
   border: 1px solid var(--fluent-stroke-default);
-  border-radius: 16px;
-  background: linear-gradient(180deg, var(--fluent-control-fill-default), var(--fluent-bg-layer));
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: var(--fluent-bg-layer);
+}
+
+.preview-card--landscape {
+  grid-column: span 2;
+}
+
+.preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+
+.preview-heading .preview-meta {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-device-info {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--fluent-text-secondary);
+  cursor: help;
+}
+
+.preview-device-info svg {
+  width: 18px;
+  height: 18px;
+}
+
+.preview-status {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--fluent-text-tertiary);
+}
+
+.preview-status--online {
+  background: var(--fluent-status-success);
 }
 
 .preview-screen-button {
@@ -467,15 +568,18 @@ const {
   background: transparent;
   text-align: left;
   cursor: pointer;
+  width: 100%;
+  border-radius: 0;
+  min-width: 0;
+  transform: none;
 }
 
 .preview-screen {
   position: relative;
-  aspect-ratio: 9 / 16;
-  border-radius: 18px;
+  width: 100%;
+  border-radius: 0;
   overflow: hidden;
   background: #0b0b0d;
-  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .preview-screen-button:hover .preview-play-icon {
@@ -518,11 +622,19 @@ const {
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  opacity: 0;
+  background: rgba(0, 0, 0, 0.16);
+  transition: opacity 0.15s ease;
+}
+
+.preview-screen-button:not(:disabled):hover .preview-play-overlay,
+.preview-screen-button:focus-visible .preview-play-overlay {
+  opacity: 1;
 }
 
 .preview-play-icon {
-  width: 88px;
-  height: 88px;
+  width: 48px;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -531,8 +643,8 @@ const {
 }
 
 .preview-play-icon svg {
-  width: 64px;
-  height: 64px;
+  width: 36px;
+  height: 36px;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.24));
 }
 
@@ -544,7 +656,7 @@ const {
 }
 
 .preview-meta__title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--fluent-text-primary);
   white-space: nowrap;
@@ -562,19 +674,26 @@ const {
 }
 
 .preview-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+}
+
+.preview-actions .preview-meta__group {
+  flex: 1;
+  min-width: 0;
 }
 
 .preview-action-btn {
-  min-height: 36px;
-  border-radius: 10px;
-  border: 1px solid var(--fluent-stroke-default);
-  background: var(--fluent-control-fill-default);
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--fluent-text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 400;
   transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
@@ -587,17 +706,25 @@ const {
 }
 
 .preview-more {
-  width: 100%;
+  flex-shrink: 0;
 }
 
 .preview-more .preview-action-btn {
-  width: 100%;
+  min-width: 30px;
 }
 
-.preview-dropdown-menu {
-  left: auto;
-  right: 0;
-  top: calc(100% + 6px);
+.dropdown-menu.preview-dropdown-menu {
+  position: fixed;
+  right: auto;
+  top: auto;
+  min-width: 180px;
+  width: 180px;
+  overflow-y: auto;
+  z-index: 1000;
+}
+
+@container (max-width: 520px) {
+  .preview-card--landscape { grid-column: span 1; }
 }
 
 .list-row {

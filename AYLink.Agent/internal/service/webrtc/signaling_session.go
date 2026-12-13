@@ -70,12 +70,6 @@ func (s *signalingSession) detachConn(conn *websocket.Conn) {
 	s.mu.Unlock()
 }
 
-func (s *signalingSession) hasConn(conn *websocket.Conn) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.conn == conn
-}
-
 func (s *signalingSession) hasAttachedConn() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

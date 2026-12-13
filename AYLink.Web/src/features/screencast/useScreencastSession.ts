@@ -15,18 +15,13 @@ export interface ScreencastSessionState {
   audioStream: ScreencastSessionValue<MediaStream>;
 }
 
-export interface ScreencastSessionStopOptions {
-  disposeOtherPersistedConnections?: boolean;
-}
-
 export interface ScreencastSessionPersistOptions {
-  disposeOtherConnections?: boolean;
   wireBackgroundHandlers?: boolean;
 }
 
 export interface ScreencastSessionLifecycle {
   start: (bypassStartGuard?: boolean) => Promise<void>;
-  stop: (preserveForBackground?: boolean, preserveTabKey?: string, options?: ScreencastSessionStopOptions) => void;
+  stop: (preserveForBackground?: boolean, preserveTabKey?: string) => void;
   restore: (tabKey?: string) => boolean;
   persist: (tabKey?: string, options?: ScreencastSessionPersistOptions) => void;
   detachFromView: () => void;
@@ -115,13 +110,12 @@ export interface UseScreencastSessionOptions {
   getSessionReleaseTarget: (tabKey?: string) => { deviceId: string; sessionId: string };
   getRestorableSessionId: (tabKey: string) => string;
   setRestorableSessionId: (tabKey: string, sessionId: string) => void;
-  postScrcpySessionAction: (action: 'heartbeat' | 'release', deviceId: string, sessionId: string) => void;
-  stopScrcpySessionHeartbeat: (deviceId?: string, sessionId?: string) => void;
-  startScrcpySessionHeartbeat: (deviceId: string, sessionId: string) => void;
+  releaseCastSession: (deviceId: string, sessionId: string) => void;
+  refreshCastPage: () => void;
   disposeAllPersistedConnections: () => void;
   getPersistedConnection: (tabKey: string) => PersistedCastConnection | null;
   disposePersistedConnection: (tabKey: string) => void;
-  persistCastConnectionSnapshot: (tabKey: string, snapshot: PersistedCastConnection, options?: { disposeOtherConnections?: boolean }) => void;
+  persistCastConnectionSnapshot: (tabKey: string, snapshot: PersistedCastConnection) => void;
   clearPersistedConnection: (tabKey?: string) => void;
   wireBackgroundPersistedConnectionHandlers: (snapshot: PersistedCastConnection) => void;
   staleDisconnectedGraceMs: number;
@@ -159,7 +153,7 @@ export interface UseScreencastSessionOptions {
   showLastFrameOverlayForTab: (tabKey?: string) => void;
   releaseHidDevices: () => void;
   cleanupMediaStream: () => void;
-  getPersistentAudioElement: () => HTMLAudioElement;
+  getPersistentAudioElement: (tabKey?: string) => HTMLAudioElement;
   scheduleResumeMediaPlayback: (delayMs: number) => void;
   startVideoFrameMonitor: (connectionId: number) => void;
 }
@@ -193,13 +187,14 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
       remoteTracks: new Map(runtime.remoteTracks),
       remoteVideoStream: runtime.remoteVideoStream,
       remoteAudioStream: runtime.remoteAudioStream,
+      audioElement: options.getPersistentAudioElement(tabKey),
       pendingCandidates: [...runtime.pendingCandidates]
     };
     if (persistOptions.wireBackgroundHandlers) {
       options.wireBackgroundPersistedConnectionHandlers(snapshot);
     }
 
-    options.persistCastConnectionSnapshot(tabKey, snapshot, persistOptions);
+    options.persistCastConnectionSnapshot(tabKey, snapshot);
   };
 
   const restore = (tabKey = options.getActiveTabKey()) => {
@@ -209,6 +204,7 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
     }
 
     const persistedPeerConnectionState = persisted.peerConnection.connectionState;
+    persisted.stopBackgroundHandlers?.();
     if (isPersistedConnectionStale(persisted, options.staleDisconnectedGraceMs)) {
       console.warn('[WebRTC] Discarding stale persisted connection snapshot.', {
         tabKey,
@@ -222,6 +218,7 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
 
     runtime.activeConnectionId++;
     options.clearStartConnectionState();
+    options.enableAutoReconnect();
     options.schedulerState.activeConnectionTargetKey = tabKey;
     options.resetSignalingDetachState();
     const restored = createRestoredScreencastRuntimeState(persisted);
@@ -258,10 +255,6 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
     if (videoElement) {
       videoElement.srcObject = runtime.remoteVideoStream;
     }
-    const audioElement = options.refs.getAudioElement();
-    if (audioElement) {
-      audioElement.srcObject = runtime.remoteAudioStream;
-    }
     const backgroundAudioElement = options.getPersistentAudioElement();
     if (backgroundAudioElement.srcObject !== runtime.remoteAudioStream) {
       backgroundAudioElement.srcObject = runtime.remoteAudioStream;
@@ -274,10 +267,10 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
       : state.isConnecting.value
         ? options.getCurrentStatusText('reconnecting')
         : options.getCurrentStatusText('webRtcState', restored.peerConnection.connectionState);
-    options.startScrcpySessionHeartbeat(persisted.deviceId, runtime.currentScrcpySessionId);
+    options.refreshCastPage();
     options.scheduleResumeMediaPlayback(0);
     options.startVideoFrameMonitor(connectionId);
-    persist(tabKey, { disposeOtherConnections: false });
+    persist(tabKey);
     return true;
   };
 
@@ -334,14 +327,9 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
 
   const stop = (
     preserveForBackground = false,
-    preserveTabKey = options.getActiveTabKey(),
-    stopOptions: ScreencastSessionStopOptions = {}
+    preserveTabKey = options.getActiveTabKey()
   ) => {
     const shouldPreserveLiveConnection = preserveForBackground && options.hasLiveConnection();
-    if (!shouldPreserveLiveConnection) {
-      const sessionTarget = options.getSessionReleaseTarget(preserveTabKey);
-      options.stopScrcpySessionHeartbeat(sessionTarget.deviceId, sessionTarget.sessionId);
-    }
     options.stopFlexDisplayHeartbeat();
     options.stopVideoStreamWatchdog();
     options.clearPendingDisplayResize();
@@ -361,7 +349,6 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
     if (shouldPreserveLiveConnection) {
       options.captureCurrentVideoFrame(preserveTabKey);
       persist(preserveTabKey, {
-        disposeOtherConnections: stopOptions.disposeOtherPersistedConnections,
         wireBackgroundHandlers: true
       });
       detachActiveConnectionFromView();
@@ -430,11 +417,10 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
 
     const restorableSessionId = options.getRestorableSessionId(targetTabKey);
     const previousSession = options.getSessionReleaseTarget(targetTabKey);
-    options.stopScrcpySessionHeartbeat(previousSession.deviceId, previousSession.sessionId);
     if (previousSession.sessionId && previousSession.sessionId !== restorableSessionId) {
-      options.postScrcpySessionAction('release', previousSession.deviceId, previousSession.sessionId);
+      options.releaseCastSession(previousSession.deviceId, previousSession.sessionId);
     }
-    options.disposeAllPersistedConnections();
+    options.disposePersistedConnection(targetTabKey);
     stop();
     options.enableAutoReconnect();
     options.resetSignalingDetachState();
@@ -480,7 +466,7 @@ export function useScreencastSession(options: UseScreencastSessionOptions): Scre
         }
         options.clearStartConnectionState();
         state.status.value = options.getCurrentStatusText('creatingSession');
-        options.startScrcpySessionHeartbeat(options.getDeviceId(), runtime.currentScrcpySessionId);
+        options.refreshCastPage();
 
         try {
           const isCurrentSocket = () => isCurrentConnection() && runtime.ws === socket;

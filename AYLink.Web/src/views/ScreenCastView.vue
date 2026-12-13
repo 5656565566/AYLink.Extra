@@ -510,7 +510,6 @@ import { isAbortError } from '../lib/async/abort';
 declare global {
   interface Window {
     __aylinkPersistedCastFrameImages?: Record<string, string>;
-    __aylinkPersistentAudioElement?: HTMLAudioElement;
   }
 }
 interface ScreencastStageRefs {
@@ -598,6 +597,7 @@ const dialogService = useDialog();
 const notifications = useNotification();
 
 const {
+  activeCastSessionCount,
   adaptivePointerSampling,
   backgroundMute,
   newDisplayDpiMode,
@@ -1070,15 +1070,22 @@ const getCurrentInputMappingTabKey = () => {
 };
 
 const {
-  postScrcpySessionAction,
-  stopScrcpySessionHeartbeat,
-  startScrcpySessionHeartbeat,
+  requestWebTicket,
+  releaseCastTab,
+  releaseWebPage,
+  getPersistentAudioElement: getCastAudioElement,
+  getPersistentAudioElements,
+  setAudioMuted: setCastAudioMuted,
+  setViewingTab,
+  enforceActiveSessionLimit,
+  releaseCastSession,
+  refreshCastPage,
   persistCurrentConnection: persistCastConnectionSnapshot,
   clearPersistedConnection: clearPersistedCastConnection,
   getPersistedConnection: getPersistedCastConnection,
   disposePersistedConnection: disposePersistedCastConnection,
   disposeAllPersistedConnections
-} = useCastSessionPersistence();
+} = useCastSessionPersistence(() => { disableAutoReconnect(); stopConnection(); });
 
 const clearPersistedConnection = (tabKey = activeTabKey.value) => {
   clearPersistedCastConnection(tabKey);
@@ -1094,9 +1101,10 @@ const disposePersistedConnection = (tabKey: string) => {
 
 const getSessionReleaseTarget = (tabKey = activeTabKey.value) => {
   const persisted = getPersistedConnection(tabKey);
+  const tab = castTabs.value.find((item) => item.key === tabKey);
   return {
-    deviceId: deviceId.value || persisted?.deviceId || '',
-    sessionId: sessionRuntime.currentScrcpySessionId || persisted?.sessionId || ''
+    deviceId: tab?.deviceId || persisted?.deviceId || deviceId.value,
+    sessionId: (tabKey === activeTabKey.value ? sessionRuntime.currentScrcpySessionId : '') || tab?.sessionId || persisted?.sessionId || ''
   };
 };
 
@@ -1136,17 +1144,7 @@ const statusDotClass = computed(() => ({
   connected: isConnected.value
 }));
 
-const getPersistentAudioElement = () => {
-  if (!window.__aylinkPersistentAudioElement) {
-    const element = new Audio();
-    element.autoplay = true;
-    element.muted = false;
-    element.setAttribute('playsinline', '');
-    window.__aylinkPersistentAudioElement = element;
-  }
-
-  return window.__aylinkPersistentAudioElement;
-};
+const getPersistentAudioElement = (tabKey = activeTabKey.value) => getCastAudioElement(tabKey);
 
 const getDefaultRtcConfiguration = (): RTCConfiguration => ({
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
@@ -1194,10 +1192,7 @@ const applyBackgroundMuteState = (muted: boolean) => {
     audioElement.value.muted = muted;
   }
 
-  const persistentAudioElement = getPersistentAudioElement();
-  if (persistentAudioElement.muted !== muted) {
-    persistentAudioElement.muted = muted;
-  }
+  setCastAudioMuted(muted);
 };
 
 const syncBackgroundMuteState = () => {
@@ -1403,10 +1398,7 @@ const requestSignalTicket = async (existingSessionId = '', requestOptions: { new
     throw new Error('invalid device id for screencast connection');
   }
 
-  const ticketResponse = await apiFetch('/api/webrtc-ticket', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildSignalTicketRequestBody({
+  const ticketResponse = await requestWebTicket({ ...buildSignalTicketRequestBody({
       deviceId: normalizedDeviceId,
       sessionId: existingSessionId,
       newPeerConnection: requestOptions.newPeerConnection,
@@ -1416,8 +1408,7 @@ const requestSignalTicket = async (existingSessionId = '', requestOptions: { new
       newDisplayWidth: initialNewDisplaySize?.width,
       newDisplayHeight: initialNewDisplaySize?.height,
       newDisplayDpi: resolvedNewDisplayDpi.value ?? undefined
-    }))
-  });
+    }) }, activeTabKey.value);
 
   return {
     normalizedDeviceId,
@@ -1427,7 +1418,7 @@ const requestSignalTicket = async (existingSessionId = '', requestOptions: { new
 
 const persistCurrentConnection = (
   tabKey = activeTabKey.value,
-  options: { disposeOtherConnections?: boolean; wireBackgroundHandlers?: boolean } = {}
+  options: { wireBackgroundHandlers?: boolean } = {}
 ) => {
   screencastSession.lifecycle.persist(tabKey, options);
 };
@@ -1457,6 +1448,14 @@ const getStageBounds = () => {
 };
 
 const syncRefsFromActiveTab = () => {
+  const previous = castTabs.value.find((item) => sessionRuntime.currentScrcpySessionId
+    ? item.sessionId === sessionRuntime.currentScrcpySessionId
+    : item.deviceId === deviceId.value && item.appPackageName === appPackageName.value && item.newDisplay === isNewDisplayMode.value);
+  setViewingTab(activeTabKey.value);
+  if (previous && previous.key !== activeTabKey.value && (sessionRuntime.peerConnection || sessionRuntime.ws || connectionSchedulerState.isStartConnectionInFlight)) {
+    disableAutoReconnect();
+    screencastSession.lifecycle.stop(true, previous.key);
+  }
   const tab = activeTab.value;
   deviceId.value = tab?.deviceId ?? '';
   appPackageName.value = tab?.appPackageName ?? '';
@@ -1482,7 +1481,8 @@ const {
 
 const handleTabOpened = async () => {
   await refreshDeviceContext();
-  scheduleStartConnection();
+  if (!screencastSession.lifecycle.restore()) scheduleStartConnection();
+  enforceActiveSessionLimit();
 };
 
 const setupControlChannel = (channel: RTCDataChannel) => {
@@ -1776,9 +1776,9 @@ const { tryReattachSignaling } = useScreencastSignalingReattach({
   requestSignalTicket: (sessionId) => requestSignalTicket(sessionId),
   buildSignalWebSocketBaseUrl: () => buildSignalWebSocketBaseUrl(),
   wireWebSocketEventHandlers: (connectionId, socket) => wireWebSocketEventHandlers(connectionId, socket),
-  onAttached: (targetDeviceId, sessionId) => {
+  onAttached: () => {
     status.value = t('Screencast.StatusConnected', '已连接');
-    startScrcpySessionHeartbeat(targetDeviceId, sessionId);
+    refreshCastPage();
   },
   persist: () => persistCurrentConnection()
 });
@@ -2236,7 +2236,7 @@ const resumeMediaPlayback = async () => {
     && !connectionSchedulerState.suppressAutoReconnect && route.name === 'screencast'
     && document.visibilityState === 'visible' && hasLiveConnection();
   if (!isCurrent()) return;
-  const playTargets = [videoElement.value, audioElement.value, getPersistentAudioElement()].filter(
+  const playTargets = [videoElement.value, ...getPersistentAudioElements()].filter(
     (element): element is HTMLMediaElement => element !== null
   );
   if (playTargets.length === 0) return;
@@ -2354,7 +2354,7 @@ const wirePeerConnectionEventHandlers = (connectionId: number, targetPeerConnect
       clearPendingIceRestartFallback();
       sessionRuntime.isIceRestartInFlight = false;
       connectionSchedulerState.reconnectAttempt = 0;
-      startScrcpySessionHeartbeat(deviceId.value, sessionRuntime.currentScrcpySessionId);
+      refreshCastPage();
       startVideoFrameMonitor(connectionId);
       scheduleDisplayResize(150);
       scheduleSignalingDetach(connectionId);
@@ -2489,10 +2489,9 @@ const startConnection = async (bypassStartGuard = false) => {
 
 const stopConnection = (
   preserveForBackground = false,
-  preserveTabKey = activeTabKey.value,
-  options: { disposeOtherPersistedConnections?: boolean } = {}
+  preserveTabKey = activeTabKey.value
 ) => {
-  screencastSession.lifecycle.stop(preserveForBackground, preserveTabKey, options);
+  screencastSession.lifecycle.stop(preserveForBackground, preserveTabKey);
 };
 
 const screencastSession = useScreencastSession({
@@ -2550,11 +2549,10 @@ const screencastSession = useScreencastSession({
   getSessionReleaseTarget,
   getRestorableSessionId,
   setRestorableSessionId,
-  postScrcpySessionAction: (action, targetDeviceId, sessionId) => {
-    void postScrcpySessionAction(action, targetDeviceId, sessionId);
+  releaseCastSession: (targetDeviceId, sessionId) => {
+    void releaseCastSession(targetDeviceId, sessionId);
   },
-  stopScrcpySessionHeartbeat,
-  startScrcpySessionHeartbeat,
+  refreshCastPage,
   disposeAllPersistedConnections,
   getPersistedConnection,
   disposePersistedConnection,
@@ -2614,13 +2612,15 @@ const activateTab = async (tabKey: string) => {
   }
 
   const previousTabKey = activeTabKey.value;
+  setViewingTab(tab.key);
   if (previousTabKey && previousTabKey !== tab.key) {
     captureCurrentVideoFrame(previousTabKey);
     disableAutoReconnect();
-    screencastSession.lifecycle.stop(true, previousTabKey, { disposeOtherPersistedConnections: false });
+    screencastSession.lifecycle.stop(true, previousTabKey);
   }
 
   activeTabKey.value = tab.key;
+  enforceActiveSessionLimit();
   enableAutoReconnect();
   syncRefsFromActiveTab();
   showLastFrameOverlayForTab(tab.key);
@@ -2643,27 +2643,21 @@ const closeTab = async (tabKey: string) => {
     return;
   }
 
-  const closingTab = castTabs.value[closingIndex];
-  const closingPersistedConnection = getPersistedConnection(tabKey);
-  const closingSessionId = closingActive
-    ? sessionRuntime.currentScrcpySessionId
-    : (closingPersistedConnection?.sessionId ?? '');
+  releaseCastTab(tabKey);
   castTabs.value.splice(closingIndex, 1);
 
   if (!closingActive) {
     disposePersistedConnection(tabKey);
-    void postScrcpySessionAction('release', closingTab?.deviceId ?? '', closingSessionId);
     persistTabs();
     return;
   }
 
   disableAutoReconnect();
-  const activeSessionId = sessionRuntime.currentScrcpySessionId;
   screencastSession.lifecycle.stop();
   clearPersistedConnection(tabKey);
-  void postScrcpySessionAction('release', deviceId.value, activeSessionId);
 
   const nextTab = castTabs.value[closingIndex] ?? castTabs.value[closingIndex - 1] ?? null;
+  setViewingTab(nextTab?.key ?? '');
   activeTabKey.value = nextTab?.key ?? '';
   enableAutoReconnect();
   syncRefsFromActiveTab();
@@ -2672,7 +2666,7 @@ const closeTab = async (tabKey: string) => {
   await loadActiveInputMappingProfile();
   if (nextTab) {
     await refreshDeviceContext();
-    scheduleStartConnection();
+    if (!screencastSession.lifecycle.restore(nextTab.key)) scheduleStartConnection();
   }
 };
 
@@ -3831,11 +3825,17 @@ const handleVisibilityChange = () => {
 
 const handlePageHide = () => {
   isPageUnloading = true;
+  disableAutoReconnect();
+  stopConnection();
   syncBackgroundMuteState();
 };
 
 const handlePageShow = () => {
   isPageUnloading = false;
+  if (isScreencastRouteActive.value && activeTab.value) {
+    enableAutoReconnect();
+    scheduleStartConnection();
+  }
   syncBackgroundMuteState();
 };
 
@@ -4035,11 +4035,9 @@ const attachPageEventListeners = () => {
   window.addEventListener('mousemove', handleWindowMouseMove);
   window.addEventListener('mouseup', handleWindowMouseUp);
   window.addEventListener('blur', handleWindowBlur);
-  window.addEventListener('focus', handleWindowFocus);
   window.addEventListener('keydown', handleWindowKeyDown);
   window.addEventListener('keyup', handleWindowKeyUp);
   window.addEventListener('wheel', handleMouseWheel, { passive: false });
-  document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('pagehide', handlePageHide);
   window.addEventListener('pageshow', handlePageShow);
   document.addEventListener('pointerlockchange', handlePointerLockChange);
@@ -4063,11 +4061,9 @@ const detachPageEventListeners = () => {
   window.removeEventListener('mousemove', handleWindowMouseMove);
   window.removeEventListener('mouseup', handleWindowMouseUp);
   window.removeEventListener('blur', handleWindowBlur);
-  window.removeEventListener('focus', handleWindowFocus);
   window.removeEventListener('keydown', handleWindowKeyDown);
   window.removeEventListener('keyup', handleWindowKeyUp);
   window.removeEventListener('wheel', handleMouseWheel);
-  document.removeEventListener('visibilitychange', handleVisibilityChange);
   window.removeEventListener('pagehide', handlePageHide);
   window.removeEventListener('pageshow', handlePageShow);
   document.removeEventListener('pointerlockchange', handlePointerLockChange);
@@ -4165,7 +4161,7 @@ watch(debugMode, (enabled) => {
 });
 
 const cleanupCastViewResources = (preserveForBackground: boolean) => {
-  const preserveBackendSession = preserveForBackground || isPageUnloading;
+  const preserveBackendSession = preserveForBackground && !isPageUnloading;
   rtcConfigRequest.dispose();
   remoteClipboard.dispose();
   cancelDeviceContextRequests();
@@ -4184,19 +4180,22 @@ const cleanupCastViewResources = (preserveForBackground: boolean) => {
   cancelMenuDrag();
 
   if (!preserveBackendSession) {
-    const releaseTarget = getSessionReleaseTarget();
-    stopScrcpySessionHeartbeat(releaseTarget.deviceId, releaseTarget.sessionId);
-    void postScrcpySessionAction('release', releaseTarget.deviceId, releaseTarget.sessionId);
+    releaseWebPage(isPageUnloading);
     disposeAllPersistedConnections();
   }
 
+  setViewingTab('');
   screencastSession.lifecycle.stop(preserveBackendSession);
+  enforceActiveSessionLimit();
   if (preserveBackendSession) {
     showLastFrameOverlayForTab();
   }
 };
 
 onMounted(async () => {
+  window.addEventListener('blur', syncBackgroundMuteState);
+  window.addEventListener('focus', handleWindowFocus);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
   enableAutoReconnect();
   loadPersistedTabs(syncRefsFromActiveTab, t('Screencast.DefaultTabTitle', '设备投屏'));
   await loadActiveInputMappingProfile();
@@ -4233,6 +4232,7 @@ onMounted(async () => {
 });
 
 onActivated(async () => {
+  setViewingTab(activeTabKey.value);
   if (!hasHandledInitialActivation) {
     hasHandledInitialActivation = true;
     return;
@@ -4265,8 +4265,13 @@ onDeactivated(() => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('blur', syncBackgroundMuteState);
+  window.removeEventListener('focus', handleWindowFocus);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   cleanupCastViewResources(false);
 });
+
+watch(activeCastSessionCount, enforceActiveSessionLimit);
 </script>
 
 <style scoped>

@@ -890,11 +890,6 @@ func readLengthPrefix(buffer []byte, lengthSize int) int {
 	}
 }
 
-func isTerminalPeerConnectionState(state pion.PeerConnectionState) bool {
-	return state == pion.PeerConnectionStateClosed ||
-		state == pion.PeerConnectionStateFailed
-}
-
 func shouldStopPeerMediaBridge(state pion.PeerConnectionState, disconnectedAt *time.Time) bool {
 	switch state {
 	case pion.PeerConnectionStateConnected:

@@ -2,6 +2,7 @@ import { ref } from 'vue';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsView from './SettingsView.vue';
+import { useAppSettings } from '../services/appSettings';
 import DeviceGroupSettings from '../features/settings/components/DeviceGroupSettings.vue';
 import LocalWebRtcSettings from '../features/settings/components/LocalWebRtcSettings.vue';
 import InputMappingSettings from '../features/settings/components/InputMappingSettings.vue';
@@ -118,6 +119,21 @@ describe('local WebRTC file transfer preference', () => {
 });
 
 describe('settings component ownership', () => {
+  it('saves the background cast connection limit in the extracted general section', async () => {
+    const settings = useAppSettings();
+    settings.setActiveCastSessionCount(1);
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    const input = wrapper.get<HTMLInputElement>('input[aria-label="活跃会话数"]');
+    await input.setValue('0');
+    await input.trigger('change');
+    expect(settings.activeCastSessionCount.value).toBe(0);
+    wrapper.unmount();
+    const reopened = mount(SettingsView);
+    expect(reopened.get<HTMLInputElement>('input[aria-label="活跃会话数"]').element.value).toBe('0');
+    settings.setActiveCastSessionCount(1);
+  });
+
   it('keeps the section order and remote settings permission checks', async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();

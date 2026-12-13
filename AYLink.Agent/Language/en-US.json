@@ -527,6 +527,8 @@
     "BackgroundImages": "Manage background images",
     "BackgroundImagesDescription": "Show multiple images randomly or pin one image",
     "BackgroundMute": "Mute in background",
+    "ActiveCastSessionCount": "Active sessions",
+    "ActiveCastSessionCountDescription": "Maximum number of background casts that keep audio and video connected. Set to 0 to keep only remote sessions alive.",
     "BackgroundMuteDescription": "Automatically mute webpage audio when the window loses focus or goes to the background",
     "ChangePassword": "Change Password",
     "ChangePasswordDescription": "Change the current account password. You will need to sign in again afterwards.",

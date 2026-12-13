@@ -17,6 +17,14 @@
       <ToggleSwitch :model-value="backgroundMute" @update:model-value="setBackgroundMute" />
     </SettingItem>
     <SettingItem
+      :title="t('Settings.ActiveCastSessionCount', '活跃会话数')"
+      :description="t('Settings.ActiveCastSessionCountDescription', '后台投屏保留的音视频连接上限，设为 0 时仅保留远端会话')"
+    >
+      <input type="number" min="0" step="1" class="ui-control ui-input"
+        :aria-label="t('Settings.ActiveCastSessionCount', '活跃会话数')" :value="activeCastSessionCount"
+        @change="onActiveCastSessionCountChange" />
+    </SettingItem>
+    <SettingItem
       :title="t('Settings.NewDisplayDpiMode', 'DPI 跟随')"
       :description="t('Settings.NewDisplayDpiModeDescription', '用于新建显示器和应用投屏时的默认像素密度')"
     >
@@ -74,6 +82,8 @@ import ToggleSwitch from '../../../components/ToggleSwitch.vue';
 const { t, currentLocale, languages, setLocale } = useI18n();
 
 const {
+  activeCastSessionCount,
+  setActiveCastSessionCount,
   backgroundMute,
   newDisplayDpiMode,
   newDisplayDpiValue,
@@ -85,6 +95,12 @@ const {
   setPreviewRefreshInterval,
   setDebugMode
 } = useAppSettings();
+
+function onActiveCastSessionCountChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  setActiveCastSessionCount(input.valueAsNumber);
+  input.value = String(activeCastSessionCount.value);
+}
 
 function onLocaleChange(event: Event) {
   void setLocale((event.target as HTMLSelectElement).value);
@@ -104,3 +120,10 @@ function onPreviewRefreshIntervalChange(event: Event) {
   setPreviewRefreshInterval(Number((event.target as HTMLInputElement).value));
 }
 </script>
+
+<style scoped>
+.ui-input[type="number"] {
+  width: 75px;
+  text-align: center;
+}
+</style>

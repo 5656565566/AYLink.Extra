@@ -18,7 +18,7 @@
     "@xterm/xterm": "^6.0.0",
     "fluent-vue": "^3.8.2",
     "vue": "^3.5.43",
-    "vue-router": "^5.0.7"
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

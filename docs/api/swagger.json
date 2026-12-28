@@ -2384,7 +2384,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "返回指定设备可用的视频编码器列表。",
+                "description": "返回设备可用的音视频编码器，每项包含 Type、Codec 和 Encoder。",
                 "produces": [
                     "application/json"
                 ],
@@ -2407,7 +2407,7 @@
                         "schema": {
                             "type": "array",
                             "items": {
-                                "type": "string"
+                                "$ref": "#/definitions/handler.ScrcpyEncoderOption"
                             }
                         }
                     },
@@ -3690,7 +3690,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "刷新投屏会话租约，保持当前 scrcpy/WebRTC 会话存活。",
+                "description": "使用客户端标记、递增序号和完整位图续租；空位图释放客户端的全部投屏会话。",
                 "consumes": [
                     "application/json"
                 ],
@@ -3701,63 +3701,6 @@
                     "投屏"
                 ],
                 "summary": "刷新投屏会话",
-                "parameters": [
-                    {
-                        "description": "会话参数",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handler.SessionActionRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/handler.SessionActionResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/handler.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/handler.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
-                        "schema": {
-                            "$ref": "#/definitions/handler.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/scrcpy-sessions/release": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "释放投屏会话租约，并在没有活动引用时关闭运行时。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "投屏"
-                ],
-                "summary": "释放投屏会话",
                 "parameters": [
                     {
                         "description": "会话参数",
@@ -4581,6 +4524,9 @@
                 "newPeerConnection": {
                     "type": "boolean"
                 },
+                "pageId": {
+                    "type": "string"
+                },
                 "sessionId": {
                     "type": "string"
                 }
@@ -4594,6 +4540,9 @@
                 },
                 "sessionId": {
                     "type": "string"
+                },
+                "slot": {
+                    "type": "integer"
                 },
                 "ticket": {
                     "type": "string"
@@ -5063,6 +5012,20 @@
                 }
             }
         },
+        "handler.ScrcpyEncoderOption": {
+            "type": "object",
+            "properties": {
+                "Codec": {
+                    "type": "string"
+                },
+                "Encoder": {
+                    "type": "string"
+                },
+                "Type": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.ServerLanguageRequest": {
             "type": "object",
             "properties": {
@@ -5082,11 +5045,14 @@
         "handler.SessionActionRequest": {
             "type": "object",
             "properties": {
-                "deviceId": {
+                "b": {
                     "type": "string"
                 },
-                "sessionId": {
+                "p": {
                     "type": "string"
+                },
+                "v": {
+                    "type": "integer"
                 }
             }
         },

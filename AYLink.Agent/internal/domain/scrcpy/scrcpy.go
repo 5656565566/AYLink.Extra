@@ -11,9 +11,10 @@ type AppInfo struct {
 	PackageName string `json:"PackageName"`
 }
 
-type AudioEncoderOption struct {
-	Codec   string
-	Encoder string
+type EncoderOption struct {
+	Type    string `json:"Type"`
+	Codec   string `json:"Codec"`
+	Encoder string `json:"Encoder"`
 }
 
 type SessionConfig struct {

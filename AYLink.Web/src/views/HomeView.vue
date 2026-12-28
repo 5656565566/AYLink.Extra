@@ -121,7 +121,6 @@
                 <button v-if="canAccessTerminal" class="dropdown-item" @click.stop="openTerminal(device)">{{ t('HomeView.OpenTerminal', '打开终端') }}</button>
                 <button v-if="canManageDevices" class="dropdown-item" @click.stop="openDeviceSettings(device)">{{ t('DeviceSettings.Title', '设备设置') }}</button>
                 <button v-if="canManageDevices" class="dropdown-item" @click.stop="openRenameDialog(device)">{{ t('HomeView.RenameDevice', '重命名设备') }}</button>
-                <button v-if="canControlDevices" class="dropdown-item" @click.stop="showEncoderList(device)">{{ t('HomeView.EncoderList', '编码器列表') }}</button>
                 <div v-if="canManageDevices" class="dropdown-divider"></div>
                 <button v-if="canManageDevices" class="dropdown-item danger" @click.stop="deleteDevice(device.Id)">
                   <svg class="item-icon" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -201,7 +200,6 @@
                 <button v-if="canAccessTerminal" class="dropdown-item" @click.stop="openTerminal(device)">{{ t('HomeView.OpenTerminal', '打开终端') }}</button>
                 <button v-if="canManageDevices" class="dropdown-item" @click.stop="openDeviceSettings(device)">{{ t('DeviceSettings.Title', '设备设置') }}</button>
                 <button v-if="canManageDevices" class="dropdown-item" @click.stop="openRenameDialog(device)">{{ t('HomeView.RenameDevice', '重命名设备') }}</button>
-                <button v-if="canControlDevices" class="dropdown-item" @click.stop="showEncoderList(device)">{{ t('HomeView.EncoderList', '编码器列表') }}</button>
                 <div v-if="canManageDevices" class="dropdown-divider"></div>
                 <button v-if="canManageDevices" class="dropdown-item danger" @click.stop="deleteDevice(device.Id)">
                   {{ t('HomeView.DeleteDevices', '删除设备') }}
@@ -213,62 +211,6 @@
         </article>
       </div>
     </div>
-
-    <!-- 编码器列表弹窗 -->
-    <DialogOverlay v-if="showEncodersDialog" class="dialog-overlay" @click.self="closeEncodersDialog">
-      <div class="dialog encoders-dialog">
-        <div class="dialog-header">
-          <h3 class="dialog-title">{{ t('HomeView.EncoderList', '编码器列表') }} - {{ encodersDeviceName }}</h3>
-        </div>
-        <div class="dialog-content">
-          <div v-if="fetchingEncoders" class="empty-state-dialog">
-            <div class="spinner"></div>
-            <p>{{ t('HomeView.LoadingEncoders', '正在获取编码器...') }}</p>
-          </div>
-          <div v-else class="encoders-list">
-            <input
-              v-if="deviceEncoders.length > 0"
-              type="search"
-              class="fluent-input encoder-search"
-              v-model="encoderSearchKeyword"
-              :placeholder="t('HomeView.SearchEncoders', '搜索编码器')"
-            />
-            <div v-if="deviceEncoders.length === 0" class="no-encoders">{{ t('HomeView.NoEncoders', '未找到可用的编码器') }}</div>
-            <div v-else-if="filteredDeviceEncoders.length === 0" class="no-encoders">{{ t('HomeView.NoMatchedEncoders', '没有匹配的编码器') }}</div>
-            <div v-else class="encoder-results">
-              <button
-                type="button"
-                class="encoder-item"
-                v-for="(encoder, index) in filteredDeviceEncoders"
-                :key="`${encoder}-${index}`"
-                @click="selectEncoder(encoder)"
-              >
-                {{ encoder }}
-              </button>
-            </div>
-          </div>
-        </div>
-        <div class="dialog-footer-grid" style="grid-template-columns: 1fr;">
-          <button class="primary" @click="closeEncodersDialog">{{ t('Common.Close', '关闭') }}</button>
-        </div>
-      </div>
-    </DialogOverlay>
-
-    <DialogOverlay v-if="showEncoderTargetDialog" class="dialog-overlay encoder-target-overlay" @click.self="closeEncoderTargetDialog">
-      <div class="dialog encoder-target-dialog">
-        <div class="dialog-header">
-          <h3 class="dialog-title">{{ t('HomeView.ApplyEncoder', '应用编码器') }}</h3>
-        </div>
-        <div class="dialog-content">
-          <div class="encoder-target-name">{{ selectedEncoder }}</div>
-        </div>
-        <div class="dialog-footer-grid encoder-target-actions">
-          <button class="secondary" :disabled="applyingEncoder" @click="closeEncoderTargetDialog">{{ t('Common.Cancel', '取消') }}</button>
-          <button class="secondary" :disabled="applyingEncoder" @click="applySelectedEncoder('audio')">{{ t('HomeView.ApplyAudioEncoder', '应用到音频') }}</button>
-          <button class="primary" :disabled="applyingEncoder" @click="applySelectedEncoder('video')">{{ t('HomeView.ApplyVideoEncoder', '应用到视频') }}</button>
-        </div>
-      </div>
-    </DialogOverlay>
 
     <!-- 添加设备弹窗 -->
     <AddDeviceDialog
@@ -329,15 +271,6 @@ const {
   renameError,
   showRenameDialog,
   renameDeviceName,
-  showEncodersDialog,
-  showEncoderTargetDialog,
-  fetchingEncoders,
-  applyingEncoder,
-  deviceEncoders,
-  filteredDeviceEncoders,
-  encoderSearchKeyword,
-  encodersDeviceName,
-  selectedEncoder,
   activeMenuDeviceId,
   selectedGroupId,
   groupDropdownOptions,
@@ -369,11 +302,6 @@ const {
   openTerminal,
   openFileManager,
   openAppManager,
-  showEncoderList,
-  closeEncodersDialog,
-  selectEncoder,
-  closeEncoderTargetDialog,
-  applySelectedEncoder,
   openDeviceSettings
 } = useHomeDevices();
 
@@ -1016,103 +944,6 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.encoders-dialog {
-  width: 420px;
-}
-
-.encoders-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.encoder-search {
-  width: 100%;
-  height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--fluent-stroke-default);
-  border-radius: 4px;
-  background: var(--fluent-control-fill-default);
-  color: var(--fluent-text-primary);
-  font-size: 14px;
-  outline: none;
-}
-
-.encoder-search:hover {
-  background: var(--fluent-control-fill-secondary);
-}
-
-.encoder-search:focus {
-  border-color: var(--fluent-accent-default);
-  background: var(--fluent-control-fill-default);
-}
-
-.encoder-results {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 140px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.encoder-item {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fluent-text-primary);
-  font-family: var(--font-mono, Consolas, monospace);
-  font-size: 15px;
-  line-height: 1.35;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.encoder-item:hover {
-  background: var(--fluent-control-fill-secondary);
-}
-
-.encoder-target-overlay {
-  z-index: 1100;
-}
-
-.encoder-target-dialog {
-  width: 380px;
-}
-
-.encoder-target-name {
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--fluent-control-fill-default);
-  color: var(--fluent-text-primary);
-  font-family: var(--font-mono, Consolas, monospace);
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.encoder-target-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.encoder-target-actions button {
-  justify-content: center;
-  min-width: 0;
-}
-
-.no-encoders {
-  padding: 16px;
-  border-radius: 8px;
-  background: var(--fluent-control-fill-default);
-  color: var(--fluent-text-secondary);
-  text-align: center;
-  font-size: 13px;
-}
-
 @media (max-width: 900px) {
   .preview-grid {
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -1125,14 +956,4 @@ onUnmounted(() => {
   }
 }
 
-@media (max-width: 520px) {
-  .encoders-dialog,
-  .encoder-target-dialog {
-    width: min(420px, 90vw);
-  }
-
-  .encoder-target-actions {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

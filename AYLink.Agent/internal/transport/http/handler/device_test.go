@@ -197,7 +197,13 @@ func (f fakeDeviceAccessService) FilterDevices(_ context.Context, _ *domainauth.
 	return devices, f.err
 }
 
-func (fakeScrcpyService) ListEncoders(context.Context, int) ([]string, error) { return nil, nil }
+func (fakeScrcpyService) ListEncoders(context.Context, int) ([]domainscrcpy.EncoderOption, error) {
+	return []domainscrcpy.EncoderOption{
+		{Type: "video", Codec: "h264", Encoder: "video1"},
+		{Type: "video", Codec: "h265", Encoder: "video1"},
+		{Type: "audio", Codec: "opus", Encoder: "audio1"},
+	}, nil
+}
 func (fakeScrcpyService) ListApps(context.Context, int) ([]domainscrcpy.AppInfo, error) {
 	return nil, nil
 }
@@ -208,6 +214,27 @@ func (fakeScrcpyService) StartRuntimeForWebRTC(context.Context, int, scrcpyservi
 func (f *fakeDevicePreviewService) Get(_ context.Context, _ int, width int) ([]byte, error) {
 	f.lastWidth = width
 	return []byte("preview"), nil
+}
+
+func TestDeviceEncoderResponse(t *testing.T) {
+	handler := NewDeviceHandler(nil, fakeDeviceAccessService{allowed: true}, nil, nil, nil, nil, nil, fakeScrcpyService{})
+	req := httptest.NewRequest(http.MethodGet, "/api/devices/7/encoders", nil)
+	req = req.WithContext(context.WithValue(req.Context(), middleware.IdentityKey, &domainauth.Identity{UserID: 1}))
+	w := httptest.NewRecorder()
+	handler.ListEncoders(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+
+	var options []domainscrcpy.EncoderOption
+	if err := json.Unmarshal(w.Body.Bytes(), &options); err != nil {
+		t.Fatal(err)
+	}
+	if len(options) != 3 || options[0].Type != "video" || options[0].Codec != "h264" ||
+		options[0].Encoder != "video1" || options[1].Encoder != "video1" || options[1].Codec != "h265" ||
+		options[2].Type != "audio" || options[2].Codec != "opus" || options[2].Encoder != "audio1" {
+		t.Fatalf("invalid encoder options: %s", w.Body.String())
+	}
 }
 
 func TestDeviceHandlerListReturnsDevices(t *testing.T) {

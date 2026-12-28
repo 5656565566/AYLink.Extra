@@ -81,7 +81,9 @@ func TestWebRTCHandlerRejectsLegacyRequests(t *testing.T) {
 	}
 }
 
-func (fakeScrcpyRuntimeService) ListEncoders(context.Context, int) ([]string, error) { return nil, nil }
+func (fakeScrcpyRuntimeService) ListEncoders(context.Context, int) ([]domainscrcpy.EncoderOption, error) {
+	return nil, nil
+}
 func (fakeScrcpyRuntimeService) ListApps(context.Context, int) ([]domainscrcpy.AppInfo, error) {
 	return nil, nil
 }
@@ -141,7 +143,7 @@ type countingScrcpyRuntimeService struct {
 	startCount int
 }
 
-func (c *countingScrcpyRuntimeService) ListEncoders(context.Context, int) ([]string, error) {
+func (c *countingScrcpyRuntimeService) ListEncoders(context.Context, int) ([]domainscrcpy.EncoderOption, error) {
 	return nil, nil
 }
 

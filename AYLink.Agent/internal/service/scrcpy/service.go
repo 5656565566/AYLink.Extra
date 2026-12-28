@@ -28,8 +28,7 @@ type SettingsRepository interface {
 type Backend interface {
 	IsAvailable() bool
 	ServerPath() string
-	ListEncoders(ctx context.Context, serial string) ([]string, error)
-	ListAudioEncoderOptions(ctx context.Context, serial string) ([]domainscrcpy.AudioEncoderOption, error)
+	ListEncoders(ctx context.Context, serial string) ([]domainscrcpy.EncoderOption, error)
 	ListApps(ctx context.Context, serial string) ([]domainscrcpy.AppInfo, error)
 	StartSession(ctx context.Context, serial string, config domainscrcpy.SessionConfig) (*domainscrcpy.Session, error)
 	OpenRuntime(ctx context.Context, session *domainscrcpy.Session) (domainscrcpy.Runtime, error)
@@ -60,7 +59,7 @@ func NewService(devices DeviceResolver, settings SettingsRepository, backend Bac
 	}
 }
 
-func (s *Service) ListEncoders(ctx context.Context, deviceID int) ([]string, error) {
+func (s *Service) ListEncoders(ctx context.Context, deviceID int) ([]domainscrcpy.EncoderOption, error) {
 	serial, err := s.resolveSerial(ctx, deviceID)
 	if err != nil {
 		return nil, err

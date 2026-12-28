@@ -549,12 +549,12 @@ func (h *DeviceHandler) ResetSettings(w http.ResponseWriter, r *http.Request) {
 
 // ListEncoders 获取编码器列表
 // @Summary 获取编码器列表
-// @Description 返回指定设备可用的视频编码器列表。
+// @Description 返回设备可用的音视频编码器，每项包含 Type、Codec 和 Encoder。
 // @Tags 设备
 // @Produce json
 // @Security BearerAuth
 // @Param id path int true "设备 ID"
-// @Success 200 {array} string
+// @Success 200 {array} ScrcpyEncoderOption
 // @Failure 400 {object} ErrorResponse
 // @Failure 401 {object} ErrorResponse
 // @Failure 403 {object} ErrorResponse
@@ -580,6 +580,7 @@ func (h *DeviceHandler) ListEncoders(w http.ResponseWriter, r *http.Request) {
 		h.writeScrcpyError(w, err, "获取编码器列表失败")
 		return
 	}
+
 	WriteJSON(w, http.StatusOK, encoders)
 }
 

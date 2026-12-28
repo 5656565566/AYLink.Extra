@@ -17,7 +17,8 @@
         <div class="spinner"></div>
         <p>{{ t('DeviceSettings.Loading', '加载设置中...') }}</p>
       </div>
-      <div v-else class="settings-content">
+      <div v-else-if="loadError" class="empty-state" role="alert">{{ loadError }}</div>
+      <div v-else :key="`settings-${revision}`" class="settings-content" :inert="resetting">
         <SettingSection :title="t('DeviceSettings.Main', '主要设置')">
           <SettingItem
             :title="t('DeviceSettings.Video', '启用视频')"
@@ -49,28 +50,28 @@
             :title="t('DeviceSettings.MaxSize', '最大分辨率')"
             :description="t('DeviceSettings.MaxSizeDescription', '最大分辨率，不影响屏幕比例，缩放最长的边')"
           >
-            <input type="number" class="fluent-input" v-model.number="settings.MaxSize" :placeholder="t('DeviceSettings.MaxSizePlaceholder', '例如: 1080')" />
+            <DeviceSettingEditor field="MaxSize" :title="t('DeviceSettings.MaxSize', '最大分辨率')" :value="settings.MaxSize" @change="editField" />
           </SettingItem>
 
           <SettingItem
             :title="t('DeviceSettings.VideoBitRate', '视频比特率')"
-            :description="t('DeviceSettings.VideoBitRateDescription', '请求服务端使用的视频比特率（单位: bps），例如: 8000000 (8Mbps)')"
+            :description="t('DeviceSettings.VideoRateHelp', '码率越高，画面细节越丰富，占用的带宽也越大')"
           >
-            <input type="number" class="fluent-input" v-model.number="settings.VideoBitRate" :placeholder="t('DeviceSettings.VideoBitRatePlaceholder', '例如: 8000000')" />
+            <DeviceSettingEditor field="VideoBitRate" :title="t('DeviceSettings.VideoBitRate', '视频比特率')" :value="settings.VideoBitRate" @change="editField" />
           </SettingItem>
 
           <SettingItem
             :title="t('DeviceSettings.MaxFps', '最大帧率')"
             :description="t('DeviceSettings.MaxFpsDescription', '请求服务端编码的最大帧率')"
           >
-            <input type="number" class="fluent-input" v-model.number="settings.MaxFps" :placeholder="t('DeviceSettings.MaxFpsPlaceholder', '例如: 60')" />
+            <DeviceSettingEditor field="MaxFps" :title="t('DeviceSettings.MaxFps', '最大帧率')" :value="settings.MaxFps" @change="editField" />
           </SettingItem>
 
           <SettingItem
             :title="t('DeviceSettings.AudioBitRate', '音频比特率')"
-            :description="t('DeviceSettings.AudioBitRateDescription', '请求服务端使用的音频比特率（单位: bps），例如: 128000 (128kbps)')"
+            :description="t('DeviceSettings.AudioRateHelp', '较高的码率可以保留更多声音细节')"
           >
-            <input type="number" class="fluent-input" v-model.number="settings.AudioBitRate" :placeholder="t('DeviceSettings.AudioBitRatePlaceholder', '例如: 128000')" />
+            <DeviceSettingEditor field="AudioBitRate" :title="t('DeviceSettings.AudioBitRate', '音频比特率')" :value="settings.AudioBitRate" @change="editField" />
           </SettingItem>
         </SettingSection>
 
@@ -79,7 +80,7 @@
             :title="t('DeviceSettings.VideoSource', '视频源')"
             :description="t('DeviceSettings.VideoSourceDescription', '请求视频源，display 表示屏幕内容，camera 表示摄像头')"
           >
-            <select class="fluent-select" v-model="settings.VideoSource">
+            <select class="fluent-select" :value="settings.VideoSource" @change="choose('VideoSource', $event)">
               <option value="display">{{ t('DeviceSettings.VideoSourceDisplay', 'display') }}</option>
               <option value="camera">{{ t('DeviceSettings.VideoSourceCamera', 'camera') }}</option>
             </select>
@@ -88,7 +89,7 @@
             :title="t('DeviceSettings.AudioSource', '音频源')"
             :description="t('DeviceSettings.AudioSourceDescription', '请求音频源，output 表示设备内部播放的声音，mic 表示麦克风')"
           >
-            <select class="fluent-select" v-model="settings.AudioSource">
+            <select class="fluent-select" :value="settings.AudioSource" @change="choose('AudioSource', $event)">
               <option value="output">{{ t('DeviceSettings.AudioSourceOutput', 'output') }}</option>
               <option value="mic">{{ t('DeviceSettings.AudioSourceMic', 'mic') }}</option>
             </select>
@@ -126,9 +127,9 @@
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.ScreenOffTimeout', '无操作自动息屏')"
-            :description="t('DeviceSettings.ScreenOffTimeoutDescription', '设置一个延迟（毫秒），如果客户端在这段时间内没有交互，则关闭设备屏幕，-1 表示禁用')"
+            :description="t('DeviceSettings.TimeoutHelp', '投屏期间，设备在指定时间内没有操作就会息屏')"
           >
-            <input type="number" class="fluent-input" v-model.number="settings.ScreenOffTimeout" :placeholder="t('DeviceSettings.ScreenOffTimeoutPlaceholder', '例如: -1')" />
+            <DeviceSettingEditor field="ScreenOffTimeout" :title="t('DeviceSettings.ScreenOffTimeout', '无操作自动息屏')" :value="settings.ScreenOffTimeout" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.HidKeyboard', '键盘 HID 输入')"
@@ -151,7 +152,7 @@
             :title="t('DeviceSettings.CameraFacing', '摄像头朝向')"
             :description="t('DeviceSettings.CameraFacingDescription', '选择摄像头朝向')"
           >
-            <select class="fluent-select" v-model="settings.CameraFacing">
+            <select class="fluent-select" :value="settings.CameraFacing" @change="choose('CameraFacing', $event)">
               <option value="front">{{ t('DeviceSettings.CameraFacingFront', 'front') }}</option>
               <option value="back">{{ t('DeviceSettings.CameraFacingBack', 'back') }}</option>
               <option value="external">{{ t('DeviceSettings.CameraFacingExternal', 'external') }}</option>
@@ -161,19 +162,19 @@
             :title="t('DeviceSettings.CameraId', '摄像头ID')"
             :description="t('DeviceSettings.CameraIdDescription', '要使用的摄像头 ID')"
           >
-            <input type="text" class="fluent-input" v-model="settings.CameraId" />
+            <DeviceSettingEditor field="CameraId" :title="t('DeviceSettings.CameraId', '摄像头 ID')" :value="settings.CameraId" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.CameraSize', '摄像头分辨率')"
             :description="t('DeviceSettings.CameraSizeDescription', '期望的摄像头分辨率')"
           >
-            <input type="text" class="fluent-input" v-model="settings.CameraSize" />
+            <DeviceSettingEditor field="CameraSize" :title="t('DeviceSettings.CameraSize', '摄像头分辨率')" :value="settings.CameraSize" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.CameraFps', '摄像头帧率')"
             :description="t('DeviceSettings.CameraFpsDescription', '期望的摄像头帧率')"
           >
-            <input type="text" class="fluent-input" v-model="settings.CameraFps" />
+            <DeviceSettingEditor field="CameraFps" :title="t('DeviceSettings.CameraFps', '摄像头帧率')" :value="settings.CameraFps" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.CameraHighSpeed', '摄像头高速模式')"
@@ -210,7 +211,7 @@
             :title="t('DeviceSettings.NewDisplay', '新的显示器参数')"
             :description="t('DeviceSettings.NewDisplayDescription', '创建显示器')"
           >
-            <input type="text" class="fluent-input" v-model="settings.NewDisplay" />
+            <DeviceSettingEditor field="NewDisplay" :title="t('DeviceSettings.NewDisplay', '新的显示器参数')" :value="settings.NewDisplay" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.FlexDisplay', '自适应显示器大小')"
@@ -223,24 +224,24 @@
             :title="t('DeviceSettings.VideoEncoder', '指定视频编码器')"
             :description="t('DeviceSettings.VideoEncoderDescription', '请求服务端使用的特定视频编码器名称')"
           >
-            <input type="text" class="fluent-input" v-model="settings.VideoEncoder" />
+            <DeviceSettingEditor field="VideoEncoder" :title="t('DeviceSettings.VideoEncoder', '指定视频编码器')" :value="settings.VideoEncoder" :encoders="videoEncoders" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.AudioEncoder', '指定音频编码器')"
             :description="t('DeviceSettings.AudioEncoderDescription', '请求服务端使用的特定音频编码器名称')"
           >
-            <input type="text" class="fluent-input" v-model="settings.AudioEncoder" />
+            <DeviceSettingEditor field="AudioEncoder" :title="t('DeviceSettings.AudioEncoder', '指定音频编码器')" :value="settings.AudioEncoder" :encoders="audioEncoders" @change="editField" />
           </SettingItem>
           <SettingItem
             :title="t('DeviceSettings.CodecOptions', '编码器高级选项')"
             :description="t('DeviceSettings.CodecOptionsDescription', '为音视频编码器设置高级键值对选项，格式: key:type=value,key2:type=value...')"
           >
-            <input type="text" class="fluent-input" v-model="settings.CodecOptions" />
+            <DeviceSettingEditor field="CodecOptions" :title="t('DeviceSettings.CodecOptions', '编码器高级选项')" :value="settings.CodecOptions" @change="editField" />
           </SettingItem>
         </SettingSection>
 
         <div class="actions-row">
-          <button class="transparent" @click="resetToDefaults">
+          <button class="transparent" :disabled="saving" @click="resetToDefaults">
             {{ t('Settings.RestoreDefaults', '恢复默认设置') }}
           </button>
         </div>
@@ -249,12 +250,28 @@
   </div>
 </template>
 
+<script lang="ts">
+// 浏览器返回后重新进入同一设备，也要等前一页的整份配置写入完成。
+const deviceWrites = new Map<string, Promise<void>>();
+
+function enqueueWrite(id: string, operation: () => Promise<void>) {
+  const previous = deviceWrites.get(id) ?? Promise.resolve();
+  const current = previous.then(operation).finally(() => {
+    if (deviceWrites.get(id) === current) deviceWrites.delete(id);
+  });
+  deviceWrites.set(id, current);
+}
+</script>
+
 <script setup lang="ts">
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { ref, reactive, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from '../composables/useI18n';
-import { apiFetch, readApiErrorMessage } from '../utils/api';
+import { apiFetch, readApiErrorMessage, resolveApiErrorMessage } from '../utils/api';
+import { useNotification } from '../services/notification';
+import DeviceSettingEditor from './DeviceSettingEditor.vue';
+import { compatibleEncoders, type EditorField } from './deviceSettingFields';
 import SettingSection from '../components/SettingSection.vue';
 import SettingItem from '../components/SettingItem.vue';
 
@@ -272,7 +289,13 @@ const deviceName = ref(t('DeviceSettings.Title', '设备设置'));
 
 const loading = ref(true);
 
-const saving = ref(false);
+const notification = useNotification();
+const resetting = ref(false);
+const revision = ref(0);
+const loadError = ref('');
+const encoders = ref<unknown>([]);
+const videoEncoders = computed(() => compatibleEncoders(encoders.value, 'video', settings.VideoCodec));
+const audioEncoders = computed(() => compatibleEncoders(encoders.value, 'audio', settings.AudioCodec));
 
 const leaving = ref(false);
 
@@ -315,28 +338,11 @@ type BooleanSettingKey = {
   [Key in keyof DeviceSettings]: DeviceSettings[Key] extends boolean ? Key : never;
 }[keyof DeviceSettings];
 
-const booleanSettingKeys = new Set<keyof DeviceSettings>([
-  'Video',
-  'Audio',
-  'Control',
-  'StayAwake',
-  'ShowTouches',
-  'PowerOn',
-  'PowerOffOnClose',
-  'HidKeyboard',
-  'HidMouse',
-  'CameraHighSpeed',
-  'AudioDup',
-  'VdDestroyContent',
-  'VdSystemDecorations',
-  'FlexDisplay'
-]);
-
-const isBooleanSettingKey = (key: keyof DeviceSettings): key is BooleanSettingKey => booleanSettingKeys.has(key);
-
 const settings = reactive(createDefaultSettings());
-
-let initialSettingsString = '';
+const pending = ref<Partial<DeviceSettings>[]>([]);
+const saving = computed(() => resetting.value || pending.value.length > 0);
+let confirmed = createDefaultSettings();
+let generation = 0;
 
 interface DeviceListItem {
   Id?: string | number;
@@ -391,10 +397,6 @@ const normalizeSettingsPayload = (payload?: Partial<typeof settings> | null) => 
   return normalized;
 };
 
-const sanitizeVideoEncoder = () => {
-  settings.VideoEncoder = normalizeOptionalText(settings.VideoEncoder);
-};
-
 const navigateAway = async () => {
   const fallbackRoute = { name: 'home' as const };
   const currentFullPath = route.fullPath;
@@ -411,147 +413,136 @@ const navigateAway = async () => {
 };
 
 const goBack = async () => {
-  if (leaving.value) {
-    return;
-  }
-
-  if (!deviceId.value || loading.value || saving.value) {
-    leaving.value = true;
-    try {
-      await navigateAway();
-    } finally {
-      leaving.value = false;
-    }
+  if (leaving.value || saving.value) {
     return;
   }
 
   leaving.value = true;
   try {
-    const currentSettingsString = JSON.stringify(settings);
-    if (currentSettingsString !== initialSettingsString) {
-      await saveSettings();
-    }
     await navigateAway();
-  } catch {
-    // 保存失败时保留在当前页面 允许用户重试
   } finally {
     leaving.value = false;
   }
 };
 
-const toggleSetting = (key: keyof typeof settings) => {
-  if (isBooleanSettingKey(key)) {
-    settings[key] = !settings[key];
-  }
-};
+async function requestSettings(id: string, method: 'GET' | 'PUT' | 'DELETE', body?: DeviceSettings) {
+  const response = await apiFetch(`/api/devices/${id}/settings`, {
+    method,
+    ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  });
+  const failure = t('DeviceSettings.RequestFailed', '设备设置请求失败');
+  if (!response.ok) throw new Error(await readApiErrorMessage(response, failure));
 
-const applySettings = (payload?: Partial<typeof settings> | null) => {
-  Object.assign(settings, normalizeSettingsPayload(payload));
-  sanitizeVideoEncoder();
-  initialSettingsString = JSON.stringify(settings);
-};
+  const payload: unknown = await response.json();
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(failure);
+  return normalizeSettingsPayload(payload);
+}
 
-const resetToDefaults = async () => {
-  if (!deviceId.value) {
-    applySettings();
-    return;
-  }
+function save(change: Partial<DeviceSettings>) {
+  const id = deviceId.value;
+  const version = generation;
+  pending.value.push(change);
+  Object.assign(settings, change);
 
-  saving.value = true;
-  try {
-    const res = await apiFetch(`/api/devices/${deviceId.value}/settings`, {
-      method: 'DELETE'
-    });
-
-    if (!res.ok) {
-      throw new Error(await readApiErrorMessage(res, t('DeviceSettings.ResetFailed', '重置失败')));
+  enqueueWrite(id, async () => {
+    try {
+      // PUT 替换完整配置。只合并当前操作，避免提前提交尚未确认的修改。
+      const latest = await requestSettings(id, 'GET');
+      if (version === generation) confirmed = latest;
+      const saved = await requestSettings(id, 'PUT', { ...latest, ...change });
+      if (version === generation) confirmed = saved;
+    } catch (error) {
+      const title = t('Common.SaveFailed', '保存失败');
+      notification.show({ type: 'error', title, message: resolveApiErrorMessage(error, title) });
+    } finally {
+      if (version === generation) {
+        pending.value.shift();
+        Object.assign(settings, confirmed, ...pending.value);
+      }
     }
+  });
+}
 
-    const payload = await res.json();
-    applySettings(payload);
-  } catch (e) {
-    console.error('Failed to reset settings', e);
-  } finally {
-    saving.value = false;
+function toggleSetting(key: BooleanSettingKey) {
+  save({ [key]: !settings[key] });
+}
+
+function choose(key: 'VideoSource' | 'AudioSource' | 'CameraFacing', event: Event) {
+  if (event.target instanceof HTMLSelectElement) save({ [key]: event.target.value });
+}
+
+function editField(key: EditorField, value: string | number | null) {
+  save({ [key]: value });
+}
+
+function resetToDefaults() {
+  if (saving.value) return;
+  const id = deviceId.value;
+  const version = generation;
+  resetting.value = true;
+  enqueueWrite(id, async () => {
+    try {
+      const defaults = await requestSettings(id, 'DELETE');
+      if (version !== generation) return;
+      confirmed = defaults;
+      Object.assign(settings, defaults);
+      revision.value++;
+    } catch (error) {
+      const title = t('DeviceSettings.ResetFailed', '重置失败');
+      notification.show({ type: 'error', title, message: resolveApiErrorMessage(error, title) });
+    } finally {
+      if (version === generation) resetting.value = false;
+    }
+  });
+}
+
+async function loadEncoders(id: string, signal: AbortSignal) {
+  const title = t('DeviceSettings.EncodersFailed', '获取编码器列表失败');
+  try {
+    const response = await apiFetch(`/api/devices/${id}/encoders`, { signal });
+    if (!response.ok) throw new Error(await readApiErrorMessage(response, title));
+    const payload: unknown = await response.json();
+    if (!signal.aborted) encoders.value = payload;
+  } catch (error) {
+    if (!signal.aborted) notification.show({ type: 'error', title, message: resolveApiErrorMessage(error, title) });
   }
-};
+}
 
-const loadSettings = async () => {
-  if (!deviceId.value) {
-    deviceName.value = t('DeviceSettings.Title', '设备设置');
-    applySettings();
-    loading.value = false;
-    return;
-  }
-
-  const currentDeviceId = deviceId.value;
+watch(deviceId, async (id, _, onCleanup) => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  onCleanup(() => controller.abort());
+  generation++;
   loading.value = true;
+  pending.value = [];
+  resetting.value = false;
+  loadError.value = '';
+  encoders.value = [];
   deviceName.value = t('DeviceSettings.Title', '设备设置');
-  applySettings();
+  const failure = t('DeviceSettings.LoadFailed', '加载设备设置失败');
   try {
-    const res = await apiFetch('/api/devices');
-    if (res.ok) {
-      const devices = await res.json() as DeviceListItem[];
-      const target = devices.find((d) => String(d.Id) === currentDeviceId);
-      if (target) {
-        deviceName.value = target.Name || target.Serial || t('DeviceSettings.Title', '设备设置');
-      }
+    if (!id) throw new Error(failure);
+    const response = await apiFetch('/api/devices', { signal });
+    if (response.ok) {
+      const devices: DeviceListItem[] = await response.json();
+      if (signal.aborted) return;
+      const device = devices.find(item => String(item.Id) === id);
+      deviceName.value = device?.Name || device?.Serial || deviceName.value;
     }
 
-    const settingsRes = await apiFetch(`/api/devices/${currentDeviceId}/settings`);
-    if (settingsRes.ok) {
-      const payload = await settingsRes.json();
-      if (deviceId.value === currentDeviceId) {
-        applySettings(payload);
-      }
-    }
-  } catch (e) {
-    console.error('Failed to load device info', e);
+    await deviceWrites.get(id);
+    if (signal.aborted) return;
+    const loaded = await requestSettings(id, 'GET');
+    if (signal.aborted) return;
+    confirmed = loaded;
+    Object.assign(settings, loaded);
+    void loadEncoders(id, signal);
+  } catch (error) {
+    if (!signal.aborted) loadError.value = resolveApiErrorMessage(error, failure);
   } finally {
-    if (deviceId.value === currentDeviceId) {
-      loading.value = false;
-    }
+    if (!signal.aborted) loading.value = false;
   }
-};
-
-const saveSettings = async () => {
-  if (!deviceId.value) {
-    return;
-  }
-
-  saving.value = true;
-  try {
-    Object.assign(settings, normalizeSettingsPayload(settings));
-    sanitizeVideoEncoder();
-    const res = await apiFetch(`/api/devices/${deviceId.value}/settings`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(settings)
-    });
-
-    if (!res.ok) {
-      throw new Error(await readApiErrorMessage(res, t('Common.SaveFailed', '保存失败')));
-    }
-
-    const payload = await res.json();
-    applySettings(payload); // 更新初始状态快照
-  } catch (e) {
-    console.error('Failed to save settings', e);
-    throw e;
-  } finally {
-    saving.value = false;
-  }
-};
-
-watch(deviceId, () => {
-  void loadSettings();
 }, { immediate: true });
-
-watch(() => settings.VideoCodec, () => {
-  sanitizeVideoEncoder();
-});
 </script>
 
 <style scoped>
@@ -640,10 +631,9 @@ watch(() => settings.VideoCodec, () => {
   min-width: 24px;
 }
 
-.fluent-input,
 .fluent-select {
   width: 180px;
-  padding: 6px 12px;
+  padding: 6px 32px 6px 12px;
   font-size: 14px;
   background-color: var(--fluent-control-fill-secondary);
   border: 1px solid var(--fluent-stroke-default);
@@ -652,16 +642,92 @@ watch(() => settings.VideoCodec, () => {
   transition: all 0.2s ease;
 }
 
-.fluent-input:focus,
 .fluent-select:focus {
   outline: none;
   border-color: var(--fluent-accent-default);
   background-color: var(--fluent-control-fill-default);
 }
 
+/* 保留原生选择与键盘行为；支持自定义选择器的浏览器使用 Fluent 弹层。 */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .settings-content :deep(select),
+  .settings-content :deep(select::picker(select)) {
+    appearance: base-select;
+  }
+
+  .settings-content :deep(select::picker-icon) { display: none; }
+
+  .settings-content :deep(select::picker(select)) {
+    min-width: anchor-size(width);
+    max-width: calc(100vw - 24px);
+    max-height: min(320px, 50vh);
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--fluent-stroke-default);
+    border-radius: var(--fluent-radius-medium);
+    background-color: var(--fluent-bg-layer);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 10%);
+  }
+
+  .settings-content :deep(option) {
+    position: relative;
+    min-height: 34px;
+    padding: 6px 14px;
+    border-radius: var(--fluent-radius-small);
+    background-color: transparent;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .settings-content :deep(option::checkmark) { display: none; }
+  .settings-content :deep(option:focus) { outline: none; }
+  .settings-content :deep(option:focus-visible:not(:checked)) {
+    outline: 1px solid var(--fluent-stroke-focus);
+    outline-offset: -1px;
+  }
+
+  .settings-content :deep(option[data-manual]) { margin-top: 7px; }
+  .settings-content :deep(option[data-manual]::after) {
+    content: '';
+    position: absolute;
+    inset: -4px 6px auto;
+    height: 1px;
+    background-color: var(--fluent-stroke-default);
+  }
+
+  .settings-content :deep(option:checked),
+  .settings-content :deep(option:hover) {
+    background-color: var(--fluent-control-fill-secondary);
+  }
+
+  .settings-content :deep(option:checked::before) {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background-color: var(--fluent-accent-default);
+  }
+}
+
 .actions-row {
   display: flex;
   align-items: center;
   margin-top: 32px;
+}
+
+@media (max-width: 640px) {
+  .content-area { padding: 18px 12px; }
+  .settings-content :deep(.setting-item) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 14px;
+  }
+  .settings-content :deep(.setting-action) { margin-left: 0; max-width: 100%; }
 }
 </style>

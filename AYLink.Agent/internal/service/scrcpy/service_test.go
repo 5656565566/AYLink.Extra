@@ -29,10 +29,9 @@ type fakeBackend struct {
 	startCalled bool
 }
 
-func (f *fakeBackend) IsAvailable() bool                                      { return true }
-func (f *fakeBackend) ServerPath() string                                     { return "scrcpy-server" }
-func (f *fakeBackend) ListEncoders(context.Context, string) ([]string, error) { return nil, nil }
-func (f *fakeBackend) ListAudioEncoderOptions(context.Context, string) ([]domainscrcpy.AudioEncoderOption, error) {
+func (f *fakeBackend) IsAvailable() bool  { return true }
+func (f *fakeBackend) ServerPath() string { return "scrcpy-server" }
+func (f *fakeBackend) ListEncoders(context.Context, string) ([]domainscrcpy.EncoderOption, error) {
 	return nil, nil
 }
 func (f *fakeBackend) ListApps(context.Context, string) ([]domainscrcpy.AppInfo, error) {

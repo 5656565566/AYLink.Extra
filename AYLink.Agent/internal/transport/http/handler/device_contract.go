@@ -16,6 +16,8 @@ type DeviceSettingsProfile = domaindevice.SettingsProfile
 
 type ScrcpyAppInfo = domainscrcpy.AppInfo
 
+type ScrcpyEncoderOption = domainscrcpy.EncoderOption
+
 type AppInfoResponse = appservice.AppInfoResult
 
 type FileListResponse = fileservice.ListResult

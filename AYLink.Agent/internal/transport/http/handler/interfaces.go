@@ -103,7 +103,7 @@ type FileService interface {
 }
 
 type ScrcpyService interface {
-	ListEncoders(ctx context.Context, deviceID int) ([]string, error)
+	ListEncoders(ctx context.Context, deviceID int) ([]domainscrcpy.EncoderOption, error)
 	ListApps(ctx context.Context, deviceID int) ([]domainscrcpy.AppInfo, error)
 	StartRuntimeForWebRTC(ctx context.Context, deviceID int, options scrcpyservice.WebRTCRuntimeOptions) (domainscrcpy.Runtime, error)
 }

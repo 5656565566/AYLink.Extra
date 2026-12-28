@@ -273,6 +273,8 @@ definitions:
         type: integer
       newPeerConnection:
         type: boolean
+      pageId:
+        type: string
       sessionId:
         type: string
     type: object
@@ -282,6 +284,8 @@ definitions:
         type: integer
       sessionId:
         type: string
+      slot:
+        type: integer
       ticket:
         type: string
     type: object
@@ -584,6 +588,15 @@ definitions:
       PackageName:
         type: string
     type: object
+  handler.ScrcpyEncoderOption:
+    properties:
+      Codec:
+        type: string
+      Encoder:
+        type: string
+      Type:
+        type: string
+    type: object
   handler.ServerLanguageRequest:
     properties:
       locale:
@@ -596,10 +609,12 @@ definitions:
     type: object
   handler.SessionActionRequest:
     properties:
-      deviceId:
+      b:
         type: string
-      sessionId:
+      p:
         type: string
+      v:
+        type: integer
     type: object
   handler.SessionActionResponse:
     properties:
@@ -2317,7 +2332,7 @@ paths:
       - 剪贴板
   /api/devices/{id}/encoders:
     get:
-      description: 返回指定设备可用的视频编码器列表。
+      description: 返回设备可用的音视频编码器，每项包含 Type、Codec 和 Encoder。
       parameters:
       - description: 设备 ID
         in: path
@@ -2331,7 +2346,7 @@ paths:
           description: OK
           schema:
             items:
-              type: string
+              $ref: '#/definitions/handler.ScrcpyEncoderOption'
             type: array
         "400":
           description: Bad Request
@@ -3205,7 +3220,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: 刷新投屏会话租约，保持当前 scrcpy/WebRTC 会话存活。
+      description: 使用客户端标记、递增序号和完整位图续租；空位图释放客户端的全部投屏会话。
       parameters:
       - description: 会话参数
         in: body
@@ -3235,42 +3250,6 @@ paths:
       security:
       - BearerAuth: []
       summary: 刷新投屏会话
-      tags:
-      - 投屏
-  /api/scrcpy-sessions/release:
-    post:
-      consumes:
-      - application/json
-      description: 释放投屏会话租约，并在没有活动引用时关闭运行时。
-      parameters:
-      - description: 会话参数
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/handler.SessionActionRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handler.SessionActionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/handler.ErrorResponse'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/handler.ErrorResponse'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/handler.ErrorResponse'
-      security:
-      - BearerAuth: []
-      summary: 释放投屏会话
       tags:
       - 投屏
   /api/scrcpy-sessions/video-health:

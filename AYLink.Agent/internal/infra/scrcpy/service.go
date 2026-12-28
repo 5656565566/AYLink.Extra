@@ -21,9 +21,8 @@ import (
 )
 
 var (
-	appLinePattern      = regexp.MustCompile(`^\s*[\*\-]\s*(.*?)\s+([a-zA-Z][\w\.]+)\s*$`)
-	audioEncoderPattern = regexp.MustCompile(`--audio-codec=(\S+)\s+--audio-encoder=(\S+)`)
-	encoderNamePattern  = regexp.MustCompile(`--(?:video|audio)-encoder=(\S+)`)
+	appLinePattern = regexp.MustCompile(`^\s*[\*\-]\s*(.*?)\s+([a-zA-Z][\w\.]+)\s*$`)
+	encoderPattern = regexp.MustCompile(`(?:--(video|audio)-codec=(\S+)\s+)?--(video|audio)-encoder=(\S+)`)
 )
 
 const serverStartupGrace = 2 * time.Second
@@ -58,7 +57,7 @@ func (s *Service) ServerPath() string {
 	return s.serverPath
 }
 
-func (s *Service) ListEncoders(ctx context.Context, serial string) ([]string, error) {
+func (s *Service) ListEncoders(ctx context.Context, serial string) ([]domainscrcpy.EncoderOption, error) {
 	output, err := s.runQuery(ctx, serial, serverOptions{
 		ClientVersion: s.version,
 		LogLevel:      "info",
@@ -69,23 +68,24 @@ func (s *Service) ListEncoders(ctx context.Context, serial string) ([]string, er
 		return nil, err
 	}
 
-	seen := map[string]struct{}{}
-	result := make([]string, 0)
-	for _, match := range encoderNamePattern.FindAllStringSubmatch(output, -1) {
-		if len(match) < 2 {
+	return parseEncoders(output), nil
+}
+
+func parseEncoders(output string) []domainscrcpy.EncoderOption {
+	seen := make(map[domainscrcpy.EncoderOption]bool)
+	result := make([]domainscrcpy.EncoderOption, 0)
+	for _, match := range encoderPattern.FindAllStringSubmatch(output, -1) {
+		option := domainscrcpy.EncoderOption{Type: match[3], Encoder: match[4]}
+		if match[1] == option.Type {
+			option.Codec = match[2]
+		}
+		if seen[option] {
 			continue
 		}
-		name := strings.TrimSpace(match[1])
-		if name == "" {
-			continue
-		}
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		result = append(result, name)
+		seen[option] = true
+		result = append(result, option)
 	}
-	return result, nil
+	return result
 }
 
 func (s *Service) ListApps(ctx context.Context, serial string) ([]domainscrcpy.AppInfo, error) {
@@ -114,32 +114,6 @@ func (s *Service) ListApps(ctx context.Context, serial string) ([]domainscrcpy.A
 	return apps, nil
 }
 
-func (s *Service) ListAudioEncoderOptions(ctx context.Context, serial string) ([]domainscrcpy.AudioEncoderOption, error) {
-	output, err := s.runQuery(ctx, serial, serverOptions{
-		ClientVersion: s.version,
-		LogLevel:      "info",
-		ListEncoders:  true,
-		Cleanup:       false,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	options := make([]domainscrcpy.AudioEncoderOption, 0)
-	for _, match := range audioEncoderPattern.FindAllStringSubmatch(output, -1) {
-		if len(match) < 2 {
-			continue
-		}
-		codec := strings.TrimSpace(match[1])
-		encoder := strings.TrimSpace(match[2])
-		if codec == "" || encoder == "" {
-			continue
-		}
-		options = append(options, domainscrcpy.AudioEncoderOption{Codec: codec, Encoder: encoder})
-	}
-	return options, nil
-}
-
 func (s *Service) StartSession(ctx context.Context, serial string, config domainscrcpy.SessionConfig) (_ *domainscrcpy.Session, returnErr error) {
 	device := s.client.Device(adbkit.DeviceWithSerial(serial))
 	if err := s.pushServer(device); err != nil {
@@ -151,7 +125,7 @@ func (s *Service) StartSession(ctx context.Context, serial string, config domain
 	needsRepush := false
 	if config.Audio {
 		needsRepush = true
-		if options, err := s.ListAudioEncoderOptions(ctx, serial); err == nil {
+		if options, err := s.ListEncoders(ctx, serial); err == nil {
 			selectBestAudioEncoder(&config, options)
 		}
 	}
@@ -529,12 +503,20 @@ func (o serverOptions) Args() []string {
 	args = append(args, "video_codec="+fallback(o.VideoCodec, "h264"))
 	args = append(args, "audio_codec="+fallback(o.AudioCodec, "opus"))
 	args = append(args, "video_source="+fallback(o.VideoSource, "display"))
-	args = append(args, "audio_source="+fallback(o.AudioSource, "output"))
-	args = append(args, "audio_dup="+strconv.FormatBool(o.AudioDup))
+	audioSource := fallback(o.AudioSource, "output")
+	if o.Audio && o.AudioDup && audioSource == "output" {
+		audioSource = "playback"
+	}
+	args = append(args, "audio_source="+audioSource)
+	args = append(args, "audio_dup="+strconv.FormatBool(o.Audio && o.AudioDup && audioSource == "playback"))
 
 	appendIfValue(&args, "video_encoder", o.VideoEncoder)
 	appendIfValue(&args, "audio_encoder", o.AudioEncoder)
-	appendIfValue(&args, "codec_options", o.CodecOptions)
+	if o.Video {
+		appendIfValue(&args, "video_codec_options", o.CodecOptions)
+	} else if o.Audio && o.AudioCodec != "raw" {
+		appendIfValue(&args, "audio_codec_options", o.CodecOptions)
+	}
 	appendIfInt(&args, "max_size", o.MaxSize)
 	if o.NewDisplay != "" {
 		if strings.TrimSpace(o.NewDisplay) == "" {
@@ -561,12 +543,17 @@ func (o serverOptions) Args() []string {
 	args = append(args, "tunnel_forward=true")
 	args = append(args, "control="+strconv.FormatBool(o.Control))
 	appendIfInt(&args, "display_id", o.DisplayID)
-	appendIfValue(&args, "camera_id", o.CameraID)
-	appendIfValue(&args, "camera_facing", o.CameraFacing)
-	appendIfValue(&args, "camera_size", o.CameraSize)
-	appendIfValue(&args, "camera_fps", o.CameraFps)
-	if o.CameraHighSpeed {
-		args = append(args, "camera_high_speed=true")
+	if o.Video && o.VideoSource == "camera" {
+		if strings.TrimSpace(o.CameraID) != "" {
+			appendIfValue(&args, "camera_id", o.CameraID)
+		} else {
+			appendIfValue(&args, "camera_facing", o.CameraFacing)
+		}
+		appendIfValue(&args, "camera_size", o.CameraSize)
+		appendIfValue(&args, "camera_fps", o.CameraFps)
+		if o.CameraHighSpeed {
+			args = append(args, "camera_high_speed=true")
+		}
 	}
 	args = append(args, "show_touches="+strconv.FormatBool(o.ShowTouches))
 	args = append(args, "stay_awake="+strconv.FormatBool(o.StayAwake))
@@ -590,19 +577,30 @@ func (o serverOptions) Args() []string {
 	return args
 }
 
-func selectBestAudioEncoder(config *domainscrcpy.SessionConfig, options []domainscrcpy.AudioEncoderOption) {
-	// 按优先级顺序尝试匹配
-	codecPriority := []string{"opus", "raw"}
-	for _, preferred := range codecPriority {
+func selectBestAudioEncoder(config *domainscrcpy.SessionConfig, options []domainscrcpy.EncoderOption) {
+	requested := strings.TrimSpace(config.AudioEncoder)
+	for _, preferred := range []string{"opus", "raw"} {
+		first := ""
 		for _, opt := range options {
-			if strings.EqualFold(opt.Codec, preferred) {
-				config.AudioCodec = opt.Codec
+			if opt.Type != "audio" || !strings.EqualFold(opt.Codec, preferred) {
+				continue
+			}
+			if opt.Encoder == requested {
+				config.AudioCodec = preferred
 				config.AudioEncoder = opt.Encoder
 				return
 			}
+			if first == "" {
+				first = opt.Encoder
+			}
+		}
+		if first != "" {
+			config.AudioCodec = preferred
+			config.AudioEncoder = first
+			return
 		}
 	}
-	// 若没有命中优先级列表 则使用第一个可用选项
+
 	config.AudioCodec = string(domainscrcpy.AudioCodecRaw)
 	config.AudioEncoder = ""
 }

@@ -1,5 +1,5 @@
 <template>
-  <DialogOverlay class="dialog-overlay" @click.self="closeAddDeviceDialog">
+  <DialogOverlay class="dialog-overlay" @click.self="closeAddDeviceDialog" @keydown.esc.stop="closeAddDeviceDialog">
     <div class="dialog add-device-dialog">
       <div class="dialog-header">
         <h3 class="dialog-title">{{ t('HomeView.AddDevice', '添加设备') }}</h3>
@@ -652,17 +652,55 @@ onUnmounted(() => usbDevicesRequest.dispose());
   justify-content: center;
 }
 
-@media (max-width: 520px) {
+@media (width < 960px) {
   .add-device-dialog {
-    width: min(420px, 90vw);
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
   }
 
+  .dialog-content {
+    padding: 0 18px 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .dialog-header,
+  .dialog-footer-grid {
+    padding: 16px 18px;
+  }
+
+  .dialog-title {
+    font-size: 18px;
+  }
+
+  .add-device-mode-switch button {
+    white-space: nowrap;
+    padding-inline: 2px;
+    gap: 5px;
+  }
+
+  .form-group input,
+  .dialog-footer-grid button {
+    height: 36px;
+  }
+}
+
+@media (max-width: 520px) {
   .usb-device-option {
     grid-template-columns: 16px minmax(0, 1fr);
   }
 
   .usb-device-option__status {
     grid-column: 2;
+  }
+}
+
+@media (width < 360px) {
+  .dialog-content,
+  .dialog-footer-grid,
+  .dialog-header {
+    padding-inline: 12px;
   }
 }
 </style>

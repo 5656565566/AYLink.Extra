@@ -1,0 +1,66 @@
+/* 保留原生选择与键盘行为；支持自定义选择器的浏览器使用 Fluent 弹层。 */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .settings-content.settings-pickers select,
+  .settings-pickers select::picker(select) {
+    appearance: base-select;
+  }
+
+  .settings-pickers select::picker-icon { display: none; }
+
+  .settings-pickers select::picker(select) {
+    min-width: anchor-size(width);
+    max-width: calc(100vw - 24px);
+    max-height: min(320px, 50vh);
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--fluent-stroke-default);
+    border-radius: var(--fluent-radius-medium);
+    background-color: var(--fluent-glass-layer, var(--fluent-popup-layer));
+    backdrop-filter: var(--fluent-popup-filter, none);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 10%);
+  }
+
+  .settings-content.settings-pickers select option {
+    position: relative;
+    min-height: 34px;
+    padding: 6px 14px;
+    border-radius: var(--fluent-radius-small);
+    background-color: transparent;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .settings-pickers select option::checkmark { display: none; }
+  .settings-pickers select option:focus { outline: none; }
+  .settings-pickers select option:focus-visible:not(:checked) {
+    outline: 1px solid var(--fluent-stroke-focus);
+    outline-offset: -1px;
+  }
+
+  .settings-pickers option[data-manual] { margin-top: 7px; }
+  .settings-pickers option[data-manual]::after {
+    content: '';
+    position: absolute;
+    inset: -4px 6px auto;
+    height: 1px;
+    background-color: var(--fluent-stroke-default);
+  }
+
+  .settings-content.settings-pickers select option:checked,
+  .settings-content.settings-pickers select option:hover {
+    background-color: var(--fluent-control-fill-secondary);
+  }
+
+  .settings-pickers option:checked::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background-color: var(--fluent-accent-default);
+  }
+}

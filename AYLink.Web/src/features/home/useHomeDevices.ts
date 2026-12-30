@@ -29,6 +29,8 @@ type HomeDeviceViewMode = 'list' | 'preview';
 
 
 const DEVICE_VIEW_MODE_KEY = storageKeys.app.homeDeviceViewMode;
+const UNGROUPED_ID = -1;
+const GROUP_SHORTCUT_LIMIT = 3;
 const PREVIEW_WIDTH = 240;
 const PREVIEW_MAX_CONCURRENT = 2;
 const PREVIEW_PRIORITY_LIMIT = 6;
@@ -45,6 +47,7 @@ export function useHomeDevices() {
   const deviceViewMode = ref<HomeDeviceViewMode>(loadDeviceViewMode());
   const previewStates = ref<Record<number, DevicePreviewState>>({});
   const selectedDeviceIds = ref<number[]>([]);
+  const selecting = ref(false);
   const loading = ref(true);
   const showAddDialog = ref(false);
   const showMoreActionsMenu = ref(false);
@@ -59,29 +62,47 @@ export function useHomeDevices() {
   const groupOptionsRequest = createLatestRequestController();
 
   const availableGroups = ref<DeviceGroupSummary[]>([]);
+  const shortcutIds = ref<number[]>([]);
   const previewActiveRequests = new Map<number, AbortController>();
   let previewSchedulerHandle: number | null = null;
 
-  const groupDropdownOptions = computed(() => [
-    {
-      value: 0,
-      label: t('HomeView.AllDevices', '全部设备'),
-    },
-    ...availableGroups.value.map((group) => ({
-      value: group.Id,
-      label: group.Name,
-    }))
-  ]);
+  const getDeviceGroupIds = (device: DeviceSummary) => {
+    const groups = Array.isArray(device.Groups) ? device.Groups : [];
+    const ids = groups.filter(group => group?.Id > 0 && !group.IsInternal).map(group => group.Id);
+    return ids.length ? ids : [UNGROUPED_ID];
+  };
 
-  const visibleDevices = computed(() => {
-    if (selectedGroupId.value === 0) {
-      return devices.value;
+  const groupDropdownOptions = computed(() => {
+    // 设备可能属于多个组，计数只使用当前账号能看到的设备。
+    const counts = new Map<number, number>();
+    for (const device of devices.value) {
+      for (const id of getDeviceGroupIds(device)) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
     }
 
-    return devices.value.filter((device) => {
-      const deviceGroups = Array.isArray(device.Groups) ? device.Groups : [];
-      return deviceGroups.some((group) => group?.Id === selectedGroupId.value);
-    });
+    return [
+      { Id: 0, Name: t('HomeView.AllDevices', '全部设备'), count: devices.value.length },
+      ...availableGroups.value.map(group => ({
+        Id: group.Id,
+        Name: group.Name,
+        count: counts.get(group.Id) ?? 0,
+      })),
+      { Id: UNGROUPED_ID, Name: t('HomeView.Ungrouped', '未分组'), count: counts.get(UNGROUPED_ID) ?? 0 },
+    ];
+  });
+
+  // 设备详情可能附带未授权的组。只显示可选组的名称，仍按实际成员关系判断未分组。
+  const groupOptionsById = computed(() => new Map(groupDropdownOptions.value.map(group => [group.Id, group])));
+  const resolveGroups = (ids: number[]) => ids
+    .map(id => groupOptionsById.value.get(id))
+    .filter(group => group !== undefined);
+  const groupShortcuts = computed(() => resolveGroups(shortcutIds.value));
+  const getDeviceGroups = (device: DeviceSummary) => resolveGroups(getDeviceGroupIds(device));
+
+  const visibleDevices = computed(() => {
+    if (selectedGroupId.value === 0) return devices.value;
+    return devices.value.filter(device => getDeviceGroupIds(device).includes(selectedGroupId.value));
   });
 
   const selectedDeviceCount = computed(() => selectedDeviceIds.value.length);
@@ -91,17 +112,6 @@ export function useHomeDevices() {
   const canControlDevices = computed(() => hasPermission('devices.control'));
   const canAccessFiles = computed(() => hasPermission('files.access'));
   const canAccessTerminal = computed(() => hasPermission('terminal.access'));
-
-  const formatDeviceGroups = (device: DeviceSummary) => {
-    const groups = Array.isArray(device.Groups) ? device.Groups : [];
-    if (groups.length === 0) {
-      return t('HomeView.AllDevices', '全部设备');
-    }
-    return groups
-      .map((group) => String(group?.Name || '').trim())
-      .filter(Boolean)
-      .join(' / ');
-  };
 
   const ensurePreviewState = (deviceId: number) => {
     if (!previewStates.value[deviceId]) {
@@ -302,19 +312,24 @@ export function useHomeDevices() {
     writeLocalString(DEVICE_VIEW_MODE_KEY, mode);
   };
 
+  const finishSelection = () => {
+    selecting.value = false;
+    selectedDeviceIds.value = [];
+  };
+
   const toggleDeviceViewMode = async () => {
     const nextMode: HomeDeviceViewMode = isPreviewMode.value ? 'list' : 'preview';
     showMoreActionsMenu.value = false;
     activeMenuDeviceId.value = null;
     if (nextMode === 'preview') {
-      selectedDeviceIds.value = [];
+      finishSelection();
     }
     setDeviceViewMode(nextMode);
 
     if (nextMode === 'preview') {
       await fetchDevices();
-      queuePreviewRefresh(true);
-      startPreviewScheduler();
+      // 视图监听器负责启动调度；等待列表时可能已切回列表或离开页面。
+      if (previewSchedulerHandle !== null) queuePreviewRefresh(true);
       return;
     }
 
@@ -322,15 +337,36 @@ export function useHomeDevices() {
     cancelPreviewRequests();
   };
 
+  const beginSelection = async () => {
+    if (!canManageDevices.value || !visibleDevices.value.length) return;
+    showMoreActionsMenu.value = false;
+    if (isPreviewMode.value) await toggleDeviceViewMode();
+    selecting.value = true;
+  };
+
+  const toggleSelectAll = () => {
+    selectedDeviceIds.value = selectedDeviceCount.value === visibleDevices.value.length
+      ? []
+      : visibleDevices.value.map(device => device.Id);
+  };
+
   const prepareGroupDropdown = async () => {
-    await Promise.all([fetchDevices(), fetchAvailableGroups()]);
     showMoreActionsMenu.value = false;
     activeMenuDeviceId.value = null;
+    await Promise.all([fetchDevices(), fetchAvailableGroups()]);
   };
 
   const selectGroup = (groupId: number) => {
+    if (!groupOptionsById.value.has(groupId)) return;
+    activeMenuDeviceId.value = null;
+    showMoreActionsMenu.value = false;
+    if (groupId === selectedGroupId.value) return;
+
+    if (groupId !== 0 && !shortcutIds.value.includes(groupId)) {
+      shortcutIds.value = [groupId, ...shortcutIds.value].slice(0, GROUP_SHORTCUT_LIMIT);
+    }
     selectedGroupId.value = groupId;
-    selectedDeviceIds.value = [];
+    finishSelection();
   };
 
   const isDeviceSelected = (deviceId: number | string) => {
@@ -353,6 +389,7 @@ export function useHomeDevices() {
   };
 
   const toggleMenu = (deviceId: number) => {
+    showMoreActionsMenu.value = false;
     if (activeMenuDeviceId.value === deviceId) {
       activeMenuDeviceId.value = null;
     } else {
@@ -361,6 +398,7 @@ export function useHomeDevices() {
   };
 
   const toggleMoreActionsMenu = () => {
+    activeMenuDeviceId.value = null;
     showMoreActionsMenu.value = !showMoreActionsMenu.value;
   };
 
@@ -390,9 +428,9 @@ export function useHomeDevices() {
         const payload = await response.json();
         if (signal.aborted || !devicesRequest.isLatest(requestId)) return;
         devices.value = payload;
-        const validDeviceIds = new Set(devices.value.map((device) => Number(device.Id)));
-        selectedDeviceIds.value = selectedDeviceIds.value.filter((id) => validDeviceIds.has(id));
-        cleanupPreviewStates([...validDeviceIds]);
+        const visibleIds = new Set(visibleDevices.value.map(device => device.Id));
+        selectedDeviceIds.value = selectedDeviceIds.value.filter(id => visibleIds.has(id));
+        cleanupPreviewStates(devices.value.map(device => device.Id));
       }
     } catch (error) {
       if (!isAbortError(error)) {
@@ -410,7 +448,9 @@ export function useHomeDevices() {
     const { requestId, signal } = groupOptionsRequest.begin();
 
     try {
-      const response = await apiFetch('/api/device-groups/options', {
+      // 管理列表包含尚未授权给用户的空组，普通用户只能筛选已授权的分组。
+      const url = hasPermission('accounts.manage') ? '/api/device-groups' : '/api/device-groups/options';
+      const response = await apiFetch(url, {
         signal,
         timeoutMs: 15000,
       });
@@ -419,20 +459,25 @@ export function useHomeDevices() {
       }
 
       if (response.ok) {
-        const payload = await response.json().catch(() => ({ items: [] as DeviceGroupSummary[] })) as { items?: DeviceGroupSummary[] };
-        const items = Array.isArray(payload?.items) ? payload.items : [];
+        const payload: unknown = await response.json();
+        if (signal.aborted || !groupOptionsRequest.isLatest(requestId)) return;
+        if (!payload || typeof payload !== 'object' || !('items' in payload)) return;
+        const items: unknown[] = Array.isArray(payload.items) ? payload.items : [];
         availableGroups.value = items
-          .filter((group): group is DeviceGroupSummary => !!group && typeof group.Id === 'number')
+          .filter((group): group is Pick<DeviceGroupSummary, 'Id' | 'Name'> => !!group && typeof group === 'object'
+            && 'Id' in group && typeof group.Id === 'number' && group.Id > 0
+            && 'Name' in group && typeof group.Name === 'string'
+            && !('IsInternal' in group && group.IsInternal))
           .map((group) => ({
             Id: group.Id,
-            Name: String(group.Name || '').trim() || t('HomeView.UnknownGroup', '未命名分组'),
-            Source: group.Source || null,
+            Name: group.Name.trim() || t('HomeView.UnknownGroup', '未命名分组'),
           }))
-          .sort((left: DeviceGroupSummary, right: DeviceGroupSummary) => left.Name.localeCompare(right.Name));
+          .sort((left, right) => left.Name.localeCompare(right.Name));
 
-        if (selectedGroupId.value !== 0 && !availableGroups.value.some((group) => group.Id === selectedGroupId.value)) {
-          selectedGroupId.value = 0;
-        }
+        const retained = shortcutIds.value.filter(id => groupOptionsById.value.has(id));
+        const defaults = availableGroups.value.map(group => group.Id);
+        shortcutIds.value = [...new Set([...retained, ...defaults])].slice(0, GROUP_SHORTCUT_LIMIT);
+        if (!groupOptionsById.value.has(selectedGroupId.value)) selectGroup(0);
       }
     } catch (error) {
       if (!isAbortError(error)) {
@@ -446,7 +491,7 @@ export function useHomeDevices() {
   const handleRefreshDevices = async () => {
     showMoreActionsMenu.value = false;
     markVisiblePreviewsStale();
-    await fetchDevices();
+    await Promise.all([fetchDevices(), fetchAvailableGroups()]);
     if (isPreviewMode.value) {
       queuePreviewRefresh(true);
     }
@@ -455,13 +500,13 @@ export function useHomeDevices() {
   const deleteSelectedDevices = async () => {
     showMoreActionsMenu.value = false;
 
-    if (selectedDeviceIds.value.length === 0) {
+    if (!canManageDevices.value || selectedDeviceIds.value.length === 0) {
       return;
     }
 
     const confirmed = await dialogService.confirm(
       t('Devices.DeleteConfirmTitle', '移除设备'),
-      t('HomeView.DeleteSelectedDevicesConfirm', '确定要移除选中的设备吗？'),
+      t('HomeView.DeleteSelectedDevicesConfirm', '确定要移除选中的 {0} 台设备吗？', selectedDeviceCount.value),
       t('Common.Delete', '删除'),
       t('Common.Cancel', '取消')
     );
@@ -483,7 +528,7 @@ export function useHomeDevices() {
       }
     }));
 
-    selectedDeviceIds.value = [];
+    finishSelection();
     await fetchDevices();
 
     if (failureCount > 0) {
@@ -594,9 +639,11 @@ export function useHomeDevices() {
       return;
     }
 
+    // 单设备状态接口不附带列表接口中的分组关系。
+    const updated = { ...device, Groups: device.Groups ?? devices.value[index]?.Groups };
     devices.value = [
       ...devices.value.slice(0, index),
-      device,
+      updated,
       ...devices.value.slice(index + 1)
     ];
   };
@@ -711,6 +758,7 @@ export function useHomeDevices() {
   }, { immediate: true });
 
   watch(visibleDevices, () => {
+    if (!visibleDevices.value.length) finishSelection();
     if (isPreviewMode.value) {
       queuePreviewRefresh(true);
     }
@@ -751,6 +799,10 @@ export function useHomeDevices() {
     previewStates,
     selectedDeviceIds,
     selectedDeviceCount,
+    selecting,
+    beginSelection,
+    finishSelection,
+    toggleSelectAll,
     loading,
     showAddDialog,
     showMoreActionsMenu,
@@ -762,12 +814,13 @@ export function useHomeDevices() {
     activeMenuDeviceId,
     selectedGroupId,
     groupDropdownOptions,
+    groupShortcuts,
     availableGroups,
     canManageDevices,
     canControlDevices,
     canAccessFiles,
     canAccessTerminal,
-    formatDeviceGroups,
+    getDeviceGroups,
     prepareGroupDropdown,
     selectGroup,
     isDeviceSelected,
@@ -775,6 +828,8 @@ export function useHomeDevices() {
     getPreviewState,
     getDevicePreviewUrl,
     isDevicePreviewLoading,
+    isDevicePreviewOnline,
+    revokePreviewObjectUrl,
     toggleMenu,
     toggleMoreActionsMenu,
     toggleDeviceViewMode,

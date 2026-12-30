@@ -3,6 +3,7 @@
 @import './styles/themes/light.css';
 @import './styles/controls.css';
 @import './styles/components.css';
+@import './features/settings/settingsPickers.css';
 
 * {
   box-sizing: border-box;
@@ -75,8 +76,42 @@ body {
   transform: translateY(-10px);
 }
 
-body.has-background-image .layout,
-body.has-background-image .full-screen-layout {
-  backdrop-filter: blur(25px) saturate(150%);
-  -webkit-backdrop-filter: blur(25px) saturate(150%);
+/* 只处理壁纸，避免页面容器的滤镜影响内部浮层对列表文字的模糊。 */
+body.has-background-image #app-bg {
+  filter: blur(2px) saturate(150%);
+}
+
+/* 浮层沿用页面的半透明底色，局部模糊下方内容，减轻遮罩叠加后的暗沉。 */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  body.has-background-image {
+    --fluent-glass-layer: var(--fluent-bg-layer);
+    --fluent-glass-solid: var(--fluent-bg-solid);
+    --fluent-popup-filter: blur(8px);
+    --fluent-overlay-subtle: rgb(0 0 0 / 20%);
+    --fluent-overlay-default: rgb(0 0 0 / 24%);
+    --fluent-overlay-strong: rgb(0 0 0 / 28%);
+  }
+}
+
+body.has-background-image :is(
+  .dialog-overlay-shell > *,
+  .input-mapping-profile-dialog,
+  .dropdown-menu,
+  .fluent-dropdown__menu,
+  .context-menu,
+  .task-context-menu,
+  .notification-toast,
+  .input-mapping-palette,
+  .input-mapping-config-panel__body,
+  .clipboard-float
+) {
+  --fluent-bg-layer: var(--fluent-glass-layer, var(--fluent-popup-layer));
+  --fluent-bg-solid: var(--fluent-glass-solid, var(--fluent-popup-solid));
+  -webkit-backdrop-filter: var(--fluent-popup-filter, none);
+  backdrop-filter: var(--fluent-popup-filter, none);
+}
+
+body.has-background-image select option {
+  --fluent-bg-layer: var(--fluent-popup-layer);
+  --fluent-bg-solid: var(--fluent-popup-solid);
 }

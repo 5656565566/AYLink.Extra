@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { Navigation24Regular } from '@vicons/fluent';
 import { useI18n } from './composables/useI18n';
 import AppDialogHost from './components/AppDialogHost.vue';
 import NotificationToast from './components/NotificationToast.vue';
@@ -8,7 +9,14 @@ import { hasPermission, useAuth } from './services/auth';
 import { backgroundEnabled, currentBackgroundImage } from './services/background';
 
 const route = useRoute();
+const logoUrl = `${import.meta.env.BASE_URL}logo.ico`;
 const isCollapsed = ref(false);
+const width = ref(window.innerWidth);
+const isPhone = computed(() => width.value < 640);
+const isCompact = computed(() => width.value < 960);
+const drawerOpen = ref(false);
+const sidebarToggle = ref<HTMLButtonElement>();
+const mobileToggle = ref<HTMLButtonElement>();
 const { t } = useI18n();
 const auth = useAuth();
 
@@ -21,25 +29,60 @@ const canUseTerminal = computed(() => hasPermission('terminal.access'));
 const canViewTasks = computed(() => auth.isAuthenticated.value);
 const canViewSettings = computed(() => auth.isAuthenticated.value);
 
-const toggleSidebar = () => {
-  isCollapsed.value = !isCollapsed.value;
+const toggleSidebar = async () => {
+  if (!isCompact.value) {
+    isCollapsed.value = !isCollapsed.value;
+    return;
+  }
+
+  drawerOpen.value = !drawerOpen.value;
+  await nextTick();
+  const toggle = drawerOpen.value || !isPhone.value ? sidebarToggle : mobileToggle;
+  toggle.value?.focus({ preventScroll: true });
 };
+
+const closeDrawer = () => {
+  drawerOpen.value = false;
+};
+
+const updateWidth = () => {
+  width.value = window.innerWidth;
+};
+
+watch([isPhone, isCompact, () => route.fullPath], closeDrawer);
+onMounted(() => window.addEventListener('resize', updateWidth));
+onUnmounted(() => window.removeEventListener('resize', updateWidth));
 </script>
 
 <template>
   <div id="app-bg" :class="{ 'is-active': backgroundEnabled && currentBackgroundImage }" :style="backgroundEnabled && currentBackgroundImage ? { backgroundImage: `url(${currentBackgroundImage})` } : {}"></div>
   <div class="layout" v-if="!isStandalonePage">
     <!-- 左侧导航栏 -->
-    <nav class="sidebar" :class="{ 'collapsed': isCollapsed }">
+    <div v-if="drawerOpen" class="drawer-backdrop" @click="toggleSidebar"></div>
+    <nav
+      v-if="!isPhone || drawerOpen"
+      class="sidebar"
+      :class="{ collapsed: isCompact ? !drawerOpen : isCollapsed, drawer: drawerOpen }"
+      :aria-label="t('Nav.Main', '主导航')"
+      @keydown.esc="drawerOpen && toggleSidebar()"
+    >
       <div class="sidebar-header">
-        <button class="transparent icon-btn hamburger-btn" @click="toggleSidebar">
-          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M3 6H21M3 12H21M3 18H21" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
+        <button
+          ref="sidebarToggle"
+          class="transparent icon-btn hamburger-btn"
+          :aria-label="t('Nav.Main', '主导航')"
+          :aria-expanded="isCompact ? drawerOpen : !isCollapsed"
+          @click="toggleSidebar"
+        >
+          <Navigation24Regular />
         </button>
+        <template v-if="drawerOpen">
+          <img :src="logoUrl" width="22" height="22" alt="" />
+          <strong>AYLink</strong>
+        </template>
       </div>
       
-      <div class="nav-items">
+      <div class="nav-items" @click="closeDrawer">
         <router-link v-if="canViewHome" to="/" class="nav-item" active-class="active">
           <div class="nav-indicator"></div>
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -90,7 +133,7 @@ const toggleSidebar = () => {
         </router-link>
       </div>
 
-      <div class="sidebar-footer">
+      <div class="sidebar-footer" @click="closeDrawer">
         <router-link v-if="canViewSettings" to="/settings" class="nav-item" active-class="active">
           <div class="nav-indicator"></div>
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -103,18 +146,40 @@ const toggleSidebar = () => {
     </nav>
 
     <!-- 右侧内容区 -->
-    <main class="content">
+    <main class="content" :inert="drawerOpen">
+      <button
+        v-if="isPhone && route.name !== 'home'"
+        ref="mobileToggle"
+        class="transparent mobile-navigation"
+        :aria-label="t('Nav.Open', '打开导航')"
+        :aria-expanded="drawerOpen"
+        @click="toggleSidebar"
+      >
+        <Navigation24Regular />
+      </button>
       <router-view v-slot="{ Component }">
         <transition name="fade-slide" mode="out-in">
           <keep-alive>
-            <component :is="Component" />
+            <component :is="Component">
+              <template v-if="isPhone && route.name === 'home'" #navigation>
+                <button
+                  ref="mobileToggle"
+                  class="transparent mobile-navigation"
+                  :aria-label="t('Nav.Open', '打开导航')"
+                  :aria-expanded="drawerOpen"
+                  @click="toggleSidebar"
+                >
+                  <Navigation24Regular />
+                </button>
+              </template>
+            </component>
           </keep-alive>
         </transition>
       </router-view>
     </main>
     
     <NotificationToast />
-    <AppDialogHost />
+    <AppDialogHost :focus-cancel="isCompact && route.name === 'home'" />
   </div>
   <div v-else class="full-screen-layout">
     <router-view />
@@ -287,6 +352,7 @@ const toggleSidebar = () => {
 
 .content {
   flex: 1;
+  min-width: 0;
   background-color: var(--fluent-bg-layer);
   border-top-left-radius: 8px;
   margin-top: 8px;
@@ -298,5 +364,106 @@ const toggleSidebar = () => {
   display: flex;
   flex-direction: column;
   transition: background-color 0.3s ease;
+}
+
+@media (width < 960px) {
+  .layout {
+    height: 100dvh;
+  }
+
+  .sidebar {
+    padding-block: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    transition: none;
+  }
+
+  .sidebar-header,
+  .nav-items,
+  .nav-item {
+    flex-shrink: 0;
+  }
+
+  .sidebar-header {
+    gap: 10px;
+    height: 44px;
+    margin-bottom: 12px;
+    font-size: 17px;
+  }
+
+  .nav-item {
+    height: 42px;
+  }
+
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: var(--fluent-overlay-subtle);
+  }
+
+  .sidebar.drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1000;
+    width: min(276px, 86vw);
+    background: var(--fluent-glass-layer, var(--fluent-popup-layer));
+    -webkit-backdrop-filter: var(--fluent-popup-filter, none);
+    backdrop-filter: var(--fluent-popup-filter, none);
+    border-right: 1px solid var(--fluent-stroke-secondary);
+    box-shadow: var(--fluent-shadow-dialog);
+  }
+
+  .drawer .nav-item {
+    height: 46px;
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    animation: drawer-in 0.19s cubic-bezier(.15, .8, .25, 1);
+  }
+}
+
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
+}
+
+@media (640px <= width < 960px) {
+  .drawer + .content {
+    margin-left: 56px;
+  }
+}
+
+@media (width < 640px) {
+  .content {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
+
+  .mobile-navigation {
+    flex: none;
+    width: 42px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .mobile-navigation svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .content > .mobile-navigation {
+    margin: calc(6px + env(safe-area-inset-top)) 6px 6px;
+  }
+}
+
+@media (width < 360px) {
+  .mobile-navigation {
+    width: 38px;
+  }
 }
 </style>

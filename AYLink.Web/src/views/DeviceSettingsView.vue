@@ -18,7 +18,7 @@
         <p>{{ t('DeviceSettings.Loading', '加载设置中...') }}</p>
       </div>
       <div v-else-if="loadError" class="empty-state" role="alert">{{ loadError }}</div>
-      <div v-else :key="`settings-${revision}`" class="settings-content" :inert="resetting">
+      <div v-else :key="`settings-${revision}`" class="settings-content settings-pickers" :inert="resetting">
         <SettingSection :title="t('DeviceSettings.Main', '主要设置')">
           <SettingItem
             :title="t('DeviceSettings.Video', '启用视频')"
@@ -646,72 +646,6 @@ watch(deviceId, async (id, _, onCleanup) => {
   outline: none;
   border-color: var(--fluent-accent-default);
   background-color: var(--fluent-control-fill-default);
-}
-
-/* 保留原生选择与键盘行为；支持自定义选择器的浏览器使用 Fluent 弹层。 */
-@supports (appearance: base-select) and selector(::picker(select)) {
-  .settings-content :deep(select),
-  .settings-content :deep(select::picker(select)) {
-    appearance: base-select;
-  }
-
-  .settings-content :deep(select::picker-icon) { display: none; }
-
-  .settings-content :deep(select::picker(select)) {
-    min-width: anchor-size(width);
-    max-width: calc(100vw - 24px);
-    max-height: min(320px, 50vh);
-    margin-block: 4px;
-    padding: 4px;
-    border: 1px solid var(--fluent-stroke-default);
-    border-radius: var(--fluent-radius-medium);
-    background-color: var(--fluent-bg-layer);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 10%);
-  }
-
-  .settings-content :deep(option) {
-    position: relative;
-    min-height: 34px;
-    padding: 6px 14px;
-    border-radius: var(--fluent-radius-small);
-    background-color: transparent;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    cursor: pointer;
-  }
-
-  .settings-content :deep(option::checkmark) { display: none; }
-  .settings-content :deep(option:focus) { outline: none; }
-  .settings-content :deep(option:focus-visible:not(:checked)) {
-    outline: 1px solid var(--fluent-stroke-focus);
-    outline-offset: -1px;
-  }
-
-  .settings-content :deep(option[data-manual]) { margin-top: 7px; }
-  .settings-content :deep(option[data-manual]::after) {
-    content: '';
-    position: absolute;
-    inset: -4px 6px auto;
-    height: 1px;
-    background-color: var(--fluent-stroke-default);
-  }
-
-  .settings-content :deep(option:checked),
-  .settings-content :deep(option:hover) {
-    background-color: var(--fluent-control-fill-secondary);
-  }
-
-  .settings-content :deep(option:checked::before) {
-    content: '';
-    position: absolute;
-    left: 3px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 3px;
-    height: 16px;
-    border-radius: 2px;
-    background-color: var(--fluent-accent-default);
-  }
 }
 
 .actions-row {

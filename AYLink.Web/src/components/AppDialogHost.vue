@@ -25,8 +25,10 @@
       <div class="app-dialog__footer">
         <button
           v-if="currentDialog.kind !== 'alert'"
+          ref="cancelButton"
           class="transparent"
           type="button"
+          @keydown.enter.stop
           @click="cancelDialog"
         >
           {{ currentDialog.cancelText || t('Common.Cancel', '取消') }}
@@ -47,10 +49,12 @@ import { useDialog } from '../services/dialog';
 
 defineOptions({ name: 'AppDialogHost' });
 
+const props = defineProps<{ focusCancel?: boolean }>();
 const { t } = useI18n();
 const { currentDialog, resolveDialog } = useDialog();
 const inputValue = ref('');
 const inputElement = ref<HTMLInputElement | null>(null);
+const cancelButton = ref<HTMLButtonElement>();
 
 const focusPromptInput = () => {
   void nextTick(() => {
@@ -67,6 +71,9 @@ watch(currentDialog, (dialog) => {
   }
 
   inputValue.value = '';
+  if (dialog?.kind === 'confirm' && props.focusCancel) {
+    void nextTick(() => cancelButton.value?.focus({ preventScroll: true }));
+  }
 });
 
 const confirmDialog = () => {

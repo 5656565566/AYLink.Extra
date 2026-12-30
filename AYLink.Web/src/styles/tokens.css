@@ -1,4 +1,7 @@
 :root {
+  /* 原生选项和不支持背景模糊的浮层使用主题原色。 */
+  --fluent-popup-layer: var(--fluent-bg-layer);
+  --fluent-popup-solid: var(--fluent-bg-solid);
   --fluent-control-fill-transparent: transparent;
   --fluent-control-fill-accent-default: #8A2BE2;
   --fluent-control-fill-accent-hover: #7C27CB;
